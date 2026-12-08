@@ -29,7 +29,7 @@ _Last updated 2026-11-27 (improve loop, unattended hour)._
 |---|---|---|
 | `sim_shared` | ~250 | ~80% warp-efficient by the model; rest is targets/days ending trades on different bars |
 | GPU context creation | 183-282 | fixed per process; only a long-lived process avoids it |
-| sort + unsort (host) | 15-27 | a cheaper packed key could cut this |
+| sort + unsort (host) | 16-23 | packed-key radix sort since 2026-12-08 (sort span 21 -> 16 ms median; large 142 -> 82) |
 | alloc + free buffers | 21-28 | |
 | upload, `metrics`, download | ~17-24 | `metrics` at ~89% of measured peak: done |
 
@@ -51,4 +51,6 @@ the software model can be checked against it.
    entry price, stop, risk; kernel 2, one thread per (session, variant) manages from that entry.
    Bit-identity is checkable (same expressions); host maps variant -> group. The model has
    overstated small gains ~2.5x, so expect less than 2x; measure.
-4. **Host overhead:** packed sort key (15-27 ms -> a few), buffer reuse (21-28 ms).
+4. **Host overhead:** buffer reuse (21-28 ms). Packed sort key DONE 2026-12-08: 1.35x default /
+   1.7x large on the sort span, not "a few ms": ranking 8 fields per variant is most of what is left
+   (`results/ab-packed-sort.txt`; old path `--tuple-sort`). Wall time moves within noise on default.

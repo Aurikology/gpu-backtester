@@ -111,16 +111,127 @@ std::vector<float> trades_of(const BarSeries& b, const Params& p, size_t first, 
 // long a trade stays open, so lanes sharing tp2 finish closer together. The divergence
 // model (gbt divergence --explore) scored this ~3.4% fewer warp iterations than putting
 // both targets last, and it was the best of the eight orders tried.
+const std::vector<Field> kDivergenceFields = {Field::Bias, Field::WinStart, Field::WinLen,
+                                               Field::MinGap, Field::Tp2, Field::StopLookback,
+                                               Field::StopBuf, Field::Tp1};
+// Shared scan: the scan group (bias, window, gap, stop) outermost, then tp2, then tp1.
+const std::vector<Field> kScanGroupFields = {Field::Bias, Field::WinStart, Field::WinLen,
+                                              Field::MinGap, Field::StopLookback, Field::StopBuf,
+                                              Field::Tp2, Field::Tp1};
+
 std::vector<uint32_t> divergence_order(const std::vector<Params>& grid) {
+  return packed_order(grid, kDivergenceFields);
+}
+
+std::vector<uint32_t> scan_group_order(const std::vector<Params>& grid) {
+  return packed_order(grid, kScanGroupFields);
+}
+
+namespace {
+// Every field as a double: int32 and float both convert exactly, so order and equality
+// are the same as comparing the fields themselves.
+double field_value(const Params& p, Field f) {
+  switch (f) {
+    case Field::Bias: return p.bias;
+    case Field::WinStart: return p.win_start;
+    case Field::WinLen: return p.win_len;
+    case Field::MinGap: return p.min_gap;
+    case Field::StopLookback: return p.stop_lookback;
+    case Field::StopBuf: return p.stop_buf;
+    case Field::Tp1: return p.tp1_r;
+    case Field::Tp2: return p.tp2_r;
+  }
+  return 0;
+}
+
+int bits_for(size_t n) {  // bits to hold 0..n-1
+  int b = 0;
+  while ((size_t(1) << b) < n) ++b;
+  return b;
+}
+}  // namespace
+
+std::vector<uint32_t> tuple_order(const std::vector<Params>& grid,
+                                  const std::vector<Field>& fields) {
   std::vector<uint32_t> idx(grid.size());
   for (size_t i = 0; i < idx.size(); ++i) idx[i] = uint32_t(i);
-  auto key = [](const Params& p) {
-    return std::make_tuple(p.bias, p.win_start, p.win_len, p.min_gap, p.tp2_r, p.stop_lookback,
-                           p.stop_buf, p.tp1_r);
-  };
-  std::stable_sort(idx.begin(), idx.end(),
-                   [&](uint32_t a, uint32_t b) { return key(grid[a]) < key(grid[b]); });
+  std::stable_sort(idx.begin(), idx.end(), [&](uint32_t a, uint32_t b) {
+    for (Field f : fields) {
+      const double x = field_value(grid[a], f), y = field_value(grid[b], f);
+      if (x < y) return true;
+      if (y < x) return false;
+    }
+    return false;
+  });
   return idx;
+}
+
+std::vector<uint32_t> packed_order(const std::vector<Params>& grid,
+                                   const std::vector<Field>& fields) {
+  const size_t V = grid.size();
+  constexpr size_t kMaxDistinct = 1 << 12;  // more than this per field: not a grid, fall back
+  // Distinct values per field, sorted. Grids have a handful each, so a sorted insert is cheap.
+  // One row-major pass (the grid is an array of 32-byte structs: a pass per field would read
+  // it eight times), and each field remembers its last value: grids repeat values in runs.
+  const size_t F = fields.size();
+  std::vector<std::vector<double>> uniq(F);
+  std::vector<double> last(F);
+  bool fits = true;
+  for (size_t i = 0; i < V && fits; ++i)
+    for (size_t f = 0; f < F; ++f) {
+      const double v = field_value(grid[i], fields[f]);
+      if (i > 0 && v == last[f]) continue;
+      last[f] = v;
+      auto& u = uniq[f];
+      const auto it = std::lower_bound(u.begin(), u.end(), v);
+      if (it == u.end() || *it != v) u.insert(it, v);
+      if (u.size() > kMaxDistinct) { fits = false; break; }
+    }
+  std::vector<int> shift(F);
+  int key_bits = 0;
+  for (size_t f = F; f-- > 0 && fits;) {  // last field in the lowest bits
+    shift[f] = key_bits;
+    key_bits += bits_for(uniq[f].size());
+  }
+  const int idx_bits = bits_for(V);
+  if (!fits || key_bits + idx_bits > 64) return tuple_order(grid, fields);
+  // Ranks packed most-significant field first, again row-major with the last lookup cached.
+  std::vector<uint64_t> packed(V);
+  std::vector<uint64_t> last_rank(F, 0);
+  for (size_t i = 0; i < V; ++i) {
+    uint64_t k = 0;
+    for (size_t f = 0; f < F; ++f) {
+      const double v = field_value(grid[i], fields[f]);
+      if (i == 0 || v != last[f]) {
+        last[f] = v;
+        last_rank[f] = uint64_t(std::lower_bound(uniq[f].begin(), uniq[f].end(), v) -
+                                uniq[f].begin());
+      }
+      k |= last_rank[f] << shift[f];
+    }
+    packed[i] = k;
+  }
+  for (size_t i = 0; i < V; ++i) packed[i] = (packed[i] << idx_bits) | i;  // index breaks ties
+  // Stable LSD radix sort on the key bits only, 11 bits a pass. The input is already in index
+  // order and each pass is stable, so equal keys keep grid order without sorting the index.
+  {
+    constexpr int kDigit = 11;
+    std::vector<uint64_t> tmp(V);
+    std::vector<size_t> count(size_t(1) << kDigit);
+    for (int lo = idx_bits; lo < idx_bits + key_bits; lo += kDigit) {
+      const uint64_t mask = (uint64_t(1) << kDigit) - 1;
+      std::fill(count.begin(), count.end(), 0);
+      for (uint64_t x : packed) ++count[(x >> lo) & mask];
+      size_t sum = 0;
+      for (auto& c : count) { const size_t n = c; c = sum; sum += n; }
+      for (uint64_t x : packed) tmp[count[(x >> lo) & mask]++] = x;
+      packed.swap(tmp);
+    }
+  }
+  std::vector<uint32_t> order(V);
+  const uint64_t idx_mask = (uint64_t(1) << idx_bits) - 1;  // idx_bits <= 32: V fits uint32
+  for (size_t i = 0; i < V; ++i) order[i] = uint32_t(packed[i] & idx_mask);
+  return order;
 }
 
 DivergenceModel model_divergence(const BarSeries& b, const std::vector<Params>& grid,

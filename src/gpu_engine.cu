@@ -136,17 +136,6 @@ namespace {
 auto scan_key(const Params& p) {
   return std::make_tuple(p.bias, p.win_start, p.win_len, p.min_gap, p.stop_lookback, p.stop_buf);
 }
-// Group-major order for the shared scan: scan groups contiguous, tp2 then tp1 inside.
-std::vector<uint32_t> scan_group_order(const std::vector<Params>& grid) {
-  std::vector<uint32_t> idx(grid.size());
-  for (size_t i = 0; i < idx.size(); ++i) idx[i] = uint32_t(i);
-  std::stable_sort(idx.begin(), idx.end(), [&](uint32_t a, uint32_t b) {
-    const Params &x = grid[a], &y = grid[b];
-    return std::tuple_cat(scan_key(x), std::make_tuple(x.tp2_r, x.tp1_r)) <
-           std::tuple_cat(scan_key(y), std::make_tuple(y.tp2_r, y.tp1_r));
-  });
-  return idx;
-}
 }  // namespace
 
 std::vector<VariantResult> run_sweep_gpu(const BarSeries& bars, const std::vector<Params>& grid,
@@ -158,7 +147,8 @@ std::vector<VariantResult> run_sweep_gpu(const BarSeries& bars, const std::vecto
   std::vector<int> gbegin;
   {
     CpuSpan s(opt.timeline, "sort variants (host)");
-    order = opt.share_scan ? scan_group_order(grid) : divergence_order(grid);
+    const auto& fields = opt.share_scan ? kScanGroupFields : kDivergenceFields;
+    order = opt.packed_sort ? packed_order(grid, fields) : tuple_order(grid, fields);
     for (size_t i = 0; i < order.size(); ++i) sorted[i] = grid[order[i]];
     if (opt.share_scan) {
       for (size_t i = 0; i < sorted.size(); ++i)

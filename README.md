@@ -138,7 +138,7 @@ the wall time. The profiler now times the host side of a sweep too
 |---|---|---|
 | GPU context creation | 183-282 | fixed per process, as large as the kernel itself, and the noisiest part |
 | `sim_shared` | 254-274 | the kernel |
-| sort + unsort variants (host) | 15-27 | the cost of the divergence fix: 15-25% of the ~105 ms it saves |
+| sort + unsort variants (host) | 16-23 | the cost of the divergence fix. Since 2026-12-08 a packed-key radix sort: sort span median 21 -> 16 ms (default), 142 -> 82 ms (large), same order bit for bit (`results/ab-packed-sort.txt`) |
 | alloc + free device buffers | 21-28 | |
 | upload, `metrics`, download | ~17-24 | |
 

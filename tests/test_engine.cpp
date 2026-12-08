@@ -152,3 +152,54 @@ TEST(Profiler, ChromeTraceIsWritten) {
   ASSERT_EQ(tl.spans().size(), 1u);
   EXPECT_NE(tl.report(100).find("work"), std::string::npos);
 }
+
+// The packed-key sort must give exactly the order std::stable_sort gives over the tuple:
+// same groups, same tie order (grid index), for both launch orders and every grid size.
+TEST(PackedOrder, MatchesStableTupleSortOnEveryGrid) {
+  for (GridSize g : {GridSize::Small, GridSize::Default, GridSize::Large}) {
+    const auto grid = make_grid(g);
+    for (const auto* fields : {&kDivergenceFields, &kScanGroupFields})
+      EXPECT_EQ(packed_order(grid, *fields), tuple_order(grid, *fields));
+  }
+}
+
+// Duplicates, negative values, -0.0 next to 0.0 and a shuffled grid: ties must keep grid order.
+TEST(PackedOrder, DuplicatesAndShuffledInputKeepStableTies) {
+  std::vector<Params> grid;
+  uint32_t seed = 7;
+  auto next = [&] { return seed = seed * 1664525u + 1013904223u; };
+  for (int i = 0; i < 5000; ++i) {
+    Params p{};
+    p.bias = int32_t(next() % 3);
+    p.win_start = int32_t(next() % 4) * 5 - 5;
+    p.win_len = 30;
+    p.min_gap = (next() % 2) ? 0.0f : -0.0f;
+    p.stop_lookback = int32_t(next() % 3);
+    p.stop_buf = float(int(next() % 5) - 2) * 0.25f;
+    p.tp1_r = float(next() % 4) * 0.5f;
+    p.tp2_r = float(next() % 3) + 1.0f;
+    grid.push_back(p);
+  }
+  for (const auto* fields : {&kDivergenceFields, &kScanGroupFields})
+    EXPECT_EQ(packed_order(grid, *fields), tuple_order(grid, *fields));
+}
+
+// Too many distinct values to pack: falls back to the comparison sort, same answer.
+TEST(PackedOrder, FallsBackWhenTheKeyDoesNotFit) {
+  std::vector<Params> grid(9000);
+  for (size_t i = 0; i < grid.size(); ++i) {
+    grid[i] = Params{};
+    grid[i].min_gap = float((i * 7919) % 9000);  // 9,000 distinct gaps > 4,096 cap
+    grid[i].tp1_r = float(i % 3);
+  }
+  EXPECT_EQ(packed_order(grid, kScanGroupFields), tuple_order(grid, kScanGroupFields));
+}
+
+// The old and new host sort feed the GPU the same order, so the sweep answers match.
+TEST(PackedOrder, GpuSweepSameWithTupleSort) {
+  if (!gpu_available()) GTEST_SKIP() << "no GPU";
+  SweepOptions a, b;
+  b.packed_sort = false;
+  const auto grid = make_grid(GridSize::Small);
+  EXPECT_EQ(checksum(run_sweep(bars(), grid, a)), checksum(run_sweep(bars(), grid, b)));
+}
