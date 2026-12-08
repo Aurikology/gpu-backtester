@@ -1,0 +1,18 @@
+# scripts/ab-packed-sort.sh, RTX 4050 laptop, WSL2, 2026-12-08
+grid default: sort variants (host) span
+run 1  tuple   23.91 ms  (wall 0.38s)   packed   13.50 ms  (wall 0.36s)
+run 2  tuple   23.77 ms  (wall 0.40s)   packed   18.74 ms  (wall 0.43s)
+run 3  tuple   18.94 ms  (wall 0.38s)   packed   16.31 ms  (wall 0.41s)
+run 4  tuple   17.93 ms  (wall 0.37s)   packed   16.06 ms  (wall 0.39s)
+run 5  tuple   19.19 ms  (wall 0.39s)   packed   15.66 ms  (wall 0.40s)
+run 6  tuple   22.00 ms  (wall 0.36s)   packed   12.82 ms  (wall 0.38s)
+run 7  tuple   21.07 ms  (wall 0.46s)   packed   13.40 ms  (wall 0.34s)
+checksum tuple  a6bb0fa189bff7ee
+checksum packed a6bb0fa189bff7ee
+
+grid large: sort variants (host) span
+run 1  tuple  188.53 ms  (wall 1.20s)   packed   79.71 ms  (wall 1.09s)
+run 2  tuple  142.25 ms  (wall 1.11s)   packed   82.01 ms  (wall 1.08s)
+run 3  tuple  133.13 ms  (wall 1.04s)   packed   90.86 ms  (wall 1.04s)
+checksum tuple  a72cfddb9ccc5ff1
+checksum packed a72cfddb9ccc5ff1

@@ -83,7 +83,11 @@ mixed all three filters, and they disagree on whether the day trades at all, whe
 entry can be, even the direction. I sort the variants on the host by the parameters that
 decide whether and where a trade opens, leave only the targets varying inside a warp,
 and scatter the results back. The kernel got 1.43x faster on both grids with the same
-checksum. The host-side sort and unsort cost 15-27 ms, up to a quarter of what they save.
+checksum. The host-side sort and unsort cost 15-27 ms, up to a quarter of what they save. Later I replaced
+the tuple comparison sort with dense-ranked fields packed into one 64-bit key and a stable LSD
+radix sort: 1.35x on the default grid, 1.7x on the large one, tested to give the identical order.
+The first version was slower, because the per-field lookups cost more than the sort saved;
+reading the 32-byte structs row by row once instead of once per field fixed it.
 End to end it's less, 0.57 to 0.48 s, because creating the GPU context costs 0.18-0.28 s per
 process, about as much as the kernel itself. I only know that because I made the profiler time
 the host side too; at first I'd guessed the sort was 1% and the start-up was 0.2 s.

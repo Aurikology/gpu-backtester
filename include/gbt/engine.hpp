@@ -45,6 +45,9 @@ struct SweepOptions {
   // GpuShared + sort_variants: run each (bias, window, gap, stop) group's entry scan once
   // and manage every variant's trade from it (sim_grouped). Same bits as simulate_session.
   bool share_scan = true;
+  // sort_variants: build the order with packed_order() (dense-ranked fields packed into one
+  // uint64, integer sort) rather than std::stable_sort over a tuple. Same order, bit for bit.
+  bool packed_sort = true;
   Timeline* timeline = nullptr;               // optional profiling
 };
 
@@ -65,6 +68,25 @@ std::vector<float> trades_of(const BarSeries& bars, const Params& p, size_t firs
 // The order the GPU runs variants in (sort_variants): bias, window, gap, stop outer,
 // targets inner, so neighbouring lanes take the same branches. order[i] = grid index.
 std::vector<uint32_t> divergence_order(const std::vector<Params>& grid);
+
+// The shared-scan launch order: scan groups (bias, window, gap, stop) contiguous, then tp2,
+// then tp1 inside each group.
+std::vector<uint32_t> scan_group_order(const std::vector<Params>& grid);
+
+// A Params field, for packed_order().
+enum class Field { Bias, WinStart, WinLen, MinGap, StopLookback, StopBuf, Tp1, Tp2 };
+// The sort keys of divergence_order() and scan_group_order(), outermost first.
+extern const std::vector<Field> kDivergenceFields, kScanGroupFields;
+
+// The order std::stable_sort would give with a lexicographic key over `fields`, computed by
+// dense-ranking each field (grids have a handful of distinct values per field), packing the
+// ranks and the grid index into one uint64 and sorting plain integers. Falls back to the
+// comparison sort when the ranks and index don't fit in 64 bits.
+std::vector<uint32_t> packed_order(const std::vector<Params>& grid,
+                                   const std::vector<Field>& fields);
+// Same order by std::stable_sort over a tuple: the reference packed_order() must match.
+std::vector<uint32_t> tuple_order(const std::vector<Params>& grid,
+                                  const std::vector<Field>& fields);
 
 // Software model of warp divergence for one launch order (no hardware counters needed).
 // Lanes are consecutive variants in `order`, `warp` lanes per warp, one warp per
