@@ -1,0 +1,12 @@
+# gbt bench --data data/nq_2019_2026.gbt --grid default --variants 100000000 --backends cpu1,cpu,gpu-naive,gpu
+# RTX 4050 laptop + i5-14450HX (16 threads), WSL2, AC power, 2026-12-14, commit 396ba41. GPU arms are warm:
+# bench runs each GPU sweep once first, so the ~0.2 s one-time context start-up is excluded.
+152064 variants x 2013 sessions = 3.06e+08 session simulations per backend
+
+backend       seconds    sims/second  speed-up           checksum  CPU counters
+cpu1          173.764       1.76e+06      1.0x   a6bb0fa189bff7ee  unavailable
+cpu            18.313       1.67e+07      9.5x   a6bb0fa189bff7ee  unavailable
+gpu-naive       3.368       9.09e+07     51.6x   a6bb0fa189bff7ee  -
+gpu             0.206       1.48e+09    841.7x   a6bb0fa189bff7ee  -
+
+all backends agree to the bit: yes

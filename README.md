@@ -12,6 +12,11 @@ simulations) in **0.34-0.45 s**, about **40-50x a 16-thread CPU** (16.9 s), with
 **bit-identical results** on every backend. The larger grid, 855,360 variants (1.72 billion
 simulations), runs in 1.2 s. About half of each default run is now fixed GPU start-up.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/engines-dark.svg">
+  <img alt="Session simulations per second on the full default grid: 1 CPU thread 1.8M, 16 threads 17M, naive GPU kernel 91M, tuned GPU kernel 1,480M (842x one thread), all with the same checksum." src="docs/img/engines-light.svg" width="100%">
+</picture>
+
 It answers two questions for a discretionary trader:
 1. *Which version of my rules actually works?* A parameter sweep, ranked on 2019-2024 and
    judged on held-out 2024-2026 data.
@@ -30,9 +35,16 @@ what changed, and which number moved.
 | Data | 3.44M one-minute bars, 2019-01-02 to 2026-11-12, cut into 2,013 New York sessions |
 | Engines | 1 CPU thread, 16-thread pool, naive GPU kernel, shared-memory GPU kernel |
 | Correctness | 47 tests; every GPU configuration must match the CPU checksum to the bit |
-| Engine speed-up | 2.6M sims/s (1 thread), 22M (16 threads), 86M (naive GPU), **580M-820M (tuned GPU)** |
+| Engine speed-up | full default grid, warm GPU: 1.8M sims/s (1 thread), 17M (16 threads), 91M (naive GPU), **1.48B (tuned GPU)**, all checksum `a6bb0fa189bff7ee` ([raw](results/bench-backends-2026-12-14.txt)) |
 | Primitives | hand-written single-pass scan at **0.92-1.02x hipCUB** and ~100% of measured peak bandwidth |
 | Profiler | Perfetto timeline, per-kernel GB/s vs a *measured* 174 GB/s peak, Linux `perf_event` counters |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/kernel-dark.svg">
+  <img alt="Simulation kernel time on the default grid: baseline 370 ms, sorting variants by branch 245 ms, sharing each entry scan 130 ms, block size 256 122 ms; 3.03x overall with the checksum unchanged." src="docs/img/kernel-light.svg" width="100%">
+</picture>
+
+Both charts are drawn by `scripts/plot_readme.py` from the files in `results/`.
 
 Reproduce everything: `scripts/setup-wsl.sh`, `scripts/build.sh`, then the commands in
 [Reproducing](#reproducing).
@@ -81,6 +93,11 @@ property**: flip every price, longs become shorts, and the R must be identical.
 | `cpu`, 16 threads | 0.77 | 21.6M | 8.3x | `18ec259c230f2286` |
 | `gpu-naive` | 0.19 | 85.7M | 33x | `18ec259c230f2286` |
 | `gpu` (shared memory) | 0.029 | 578M | **222x** | `18ec259c230f2286` |
+
+That table is the first version of each engine, on a small subset. On the full default grid
+after the optimisations below (152,064 variants, 306M simulations, 2026-12-14): 174 s on one
+thread, 18.3 s on 16, 3.4 s naive GPU, **0.206 s** tuned GPU (warm), 842x one thread and 89x
+sixteen, with one checksum across all four ([raw](results/bench-backends-2026-12-14.txt)).
 
 **16 threads gave 8.3x, not 16x.** The i5-14450HX has 6 performance cores and 4
 efficiency cores. Its 16 hardware threads include hyper-threads that share one core's

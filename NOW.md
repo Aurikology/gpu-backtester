@@ -19,6 +19,10 @@ _Last updated 2026-12-14 (block size for the shared scan)._
   (`scripts/ab-block.sh`, `results/ab-block.txt`, AC power): 128.3 -> 122.1 ms default (1.05x),
   710.6 -> 666.9 ms large (1.07x), checksums unchanged at every size. Other kernels keep 128.
   `SweepOptions::block_size = 0` now means per-kernel default; a test covers it.
+- **README charts (2026-12-14):** `scripts/plot_readme.py` draws `docs/img/engines-*.svg` (fresh
+  full-grid bench, `results/bench-backends-2026-12-14.txt`: 1.8M / 17M / 91M / 1.48B sims/s, warm,
+  one checksum) and `docs/img/kernel-*.svg` (370 -> 122 ms, from perf-log + ab-block). Light and dark
+  variants via `<picture>`. Re-run it whenever those result files change.
 - **Single-loop kernel: 0.81x, kept off** (`--fused`, `results/ab-fused.txt`).
 - **Divergence model** `gbt divergence [--explore]`: CPU replay of loop counts per warp. Predicted
   the sort at 1.35-1.55x vs 1.43x measured; predicted tp2-outer at 3.4% vs ~1.2% measured. Ranks
