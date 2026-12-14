@@ -134,7 +134,7 @@ int cmd_sweep(const Args& a) {
   SweepOptions opt;
   opt.backend = parse_backend(a.str("backend", gpu_available() ? "gpu" : "cpu"));
   opt.oos_fraction = a.num("oos", 0.3);
-  opt.block_size = int(a.num("block", 128));
+  opt.block_size = int(a.num("block", 0));
   opt.sort_variants = !a.has("no-sort");
   opt.fused_loop = a.has("fused");
   opt.share_scan = !a.has("no-share");
@@ -252,7 +252,7 @@ int cmd_bench(const Args& a) {
   for (const auto& name : names) {
     SweepOptions opt;
     opt.backend = parse_backend(name);
-    opt.block_size = int(a.num("block", 128));
+    opt.block_size = int(a.num("block", 0));
     opt.sort_variants = !a.has("no-sort");
     opt.fused_loop = a.has("fused");
     opt.share_scan = !a.has("no-share");
@@ -465,7 +465,7 @@ void usage() {
       "            [--fused]     (GPU single-loop strategy: an experiment, 0.81x, same bits)\n"
       "            [--no-share]  (every variant runs its own entry scan: the pre-shared-scan kernel)\n"
       "            [--tuple-sort] (host sort by std::stable_sort over a tuple: the pre-packed-key baseline)\n"
-      "  gbt bench [--data bars.gbt] [--variants 4096] [--backends cpu1,cpu,gpu-naive,gpu] [--block 128] [--no-sort] [--fused] [--no-share] [--tuple-sort] [--json]\n"
+      "  gbt bench [--data bars.gbt] [--variants 4096] [--backends cpu1,cpu,gpu-naive,gpu] [--block N, default 256 shared scan / 128 others] [--no-sort] [--fused] [--no-share] [--tuple-sort] [--json]\n"
       "  gbt bench-prims [--reps 20]\n"
       "  gbt divergence [--data bars.gbt] [--grid default] [--every 1] [--warp 32]\n"
       "  gbt lucid --r <trades.csv|r.txt> [--target 3000] [--max-dd 2000] [--static] [--no-lock]\n"

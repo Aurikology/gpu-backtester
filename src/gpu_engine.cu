@@ -81,6 +81,8 @@ __global__ void sim_shared(const float* __restrict__ o, const float* __restrict_
 //            trade from its group's Entry
 // The scan, 62% of the useful work, now runs once per group instead of once per variant.
 constexpr int kMaxBlock = 1024;
+constexpr int kDefaultBlock = 128;     // won scripts/tune.py for the per-variant kernels
+constexpr int kSharedScanBlock = 256;  // results/ab-block.txt
 __global__ void sim_grouped(const float* __restrict__ o, const float* __restrict__ h,
                             const float* __restrict__ l, const float* __restrict__ c,
                             const Session* __restrict__ sess, const Params* __restrict__ grid,
@@ -172,7 +174,11 @@ std::vector<VariantResult> run_sweep_gpu_ordered(const BarSeries& bars,
   const int V = int(grid.size());
   const int split = int(oos_split(size_t(S), opt.oos_fraction));
   const bool naive = opt.backend == Backend::GpuNaive;
-  const int block = opt.block_size;
+  // Shared scan: 256 beat 128 by 1.05x (default grid) and 1.07x (large) in results/ab-block.txt.
+  // The other kernels keep 128, which won scripts/tune.py for them.
+  const int block = opt.block_size > 0 ? opt.block_size
+                    : (gbegin && !naive)  ? kSharedScanBlock
+                                          : kDefaultBlock;
 
   {
     // The runtime creates the GPU context lazily on the first real call; doing it here

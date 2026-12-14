@@ -102,7 +102,9 @@ split the strategy into find-entry and manage-trade, proved the two halves equal
 original to the bit, and made each block scan once per group into shared memory and then
 manage all of that group's trades. 1.92x on the kernel, same checksums. The first
 version was actually 0.71x, because a fixed 20 KB shared array killed occupancy; sizing
-it to the block fixed that.
+it to the block fixed that. Afterwards I re-ran the block size for the new kernel instead of
+inheriting the old one's: 256 beat 128 by 5-7%, with the answers unchanged, so only that
+kernel's default moved.
 
 **Did anything you tried not work?**
 Yes. I thought the nested loops (scan for an entry, then manage the trade) made lanes that

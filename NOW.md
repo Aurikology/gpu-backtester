@@ -1,6 +1,6 @@
 # NOW — gpu-backtester
 
-_Last updated 2026-11-27 (improve loop, unattended hour)._
+_Last updated 2026-12-14 (block size for the shared scan)._
 
 ## State
 
@@ -14,7 +14,11 @@ _Last updated 2026-11-27 (improve loop, unattended hour)._
   (bias, window, gap, stop) group, manage per variant. Kernel 252 -> 131 ms default (1.92x),
   1,400 -> 727 ms large (1.93x), checksums unchanged (`results/ab-shared-scan.txt`). Sweep wall
   0.34-0.45 s default, 1.2 s large. Uses group-major order (the tp2 key only applies with
-  `--no-share`). Block 256 measured 6% faster than 128: re-run the tuner.
+  `--no-share`).
+- **Block 256 for the shared scan (default since 2026-12-14):** one-binary A/B over 64/128/256/512
+  (`scripts/ab-block.sh`, `results/ab-block.txt`, AC power): 128.3 -> 122.1 ms default (1.05x),
+  710.6 -> 666.9 ms large (1.07x), checksums unchanged at every size. Other kernels keep 128.
+  `SweepOptions::block_size = 0` now means per-kernel default; a test covers it.
 - **Single-loop kernel: 0.81x, kept off** (`--fused`, `results/ab-fused.txt`).
 - **Divergence model** `gbt divergence [--explore]`: CPU replay of loop counts per warp. Predicted
   the sort at 1.35-1.55x vs 1.43x measured; predicted tp2-outer at 3.4% vs ~1.2% measured. Ranks
@@ -23,15 +27,15 @@ _Last updated 2026-11-27 (improve loop, unattended hour)._
 - **Host spans** in the sweep report: GPU context, sort/unsort, alloc/free (`results/sweep-wall-breakdown.txt`).
 - Workflow: `scripts/verify.sh` (double check) -> commit -> push both -> ls-remote. Rules in `CLAUDE.md`.
 
-## Where the time goes now (default grid)
+## Where the time goes now (default grid, 2026-12-14, AC, before the block change)
 
 | span | ms | note |
 |---|---|---|
-| `sim_shared` | ~250 | ~80% warp-efficient by the model; rest is targets/days ending trades on different bars |
-| GPU context creation | 183-282 | fixed per process; only a long-lived process avoids it |
-| sort + unsort (host) | 16-23 | packed-key radix sort since 2026-12-08 (sort span 21 -> 16 ms median; large 142 -> 82) |
-| alloc + free buffers | 21-28 | |
-| upload, `metrics`, download | ~17-24 | `metrics` at ~89% of measured peak: done |
+| GPU context creation | 170-200 | **now the largest span**, bigger than the kernel; fixed per process |
+| `sim_grouped` | ~122 at block 256 (was ~128-139 at 128) | shared scan |
+| sort + unsort (host) | ~20 | packed-key radix sort since 2026-12-08 |
+| alloc + free buffers | ~17 | |
+| upload, `metrics`, download | ~20 | `metrics` at ~90% of measured peak: done |
 
 **Aurik, human-only:** Nsight Compute works under WSL2 but the counters are blocked
 (`ERR_NVGPUCTRPERM`). NVIDIA Control Panel (Windows) -> Desktop menu -> Enable Developer
@@ -54,3 +58,6 @@ the software model can be checked against it.
 4. **Host overhead:** buffer reuse (21-28 ms). Packed sort key DONE 2026-12-08: 1.35x default /
    1.7x large on the sort span, not "a few ms": ranking 8 fields per variant is most of what is left
    (`results/ab-packed-sort.txt`; old path `--tuple-sort`). Wall time moves within noise on default.
+5. **GPU context is now the biggest cost (170-200 ms, kernel ~122 ms).** Only a long-lived
+   process avoids it: e.g. `gbt sweep` taking several grids or data files in one run, so the
+   context is paid once. Free; measure wall per sweep with 1 vs N sweeps in one process.

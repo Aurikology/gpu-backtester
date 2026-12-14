@@ -27,7 +27,7 @@ TEST(Engine, GpuKernelsMatchCpuBitForBit) {
   if (!gpu_available()) GTEST_SKIP() << "no GPU";
   const auto ref = run(Backend::Cpu1);
   for (Backend be : {Backend::GpuNaive, Backend::GpuShared})
-    for (int block : {64, 128, 256, 512}) {
+    for (int block : {0, 64, 128, 256, 512}) {  // 0 = per-kernel default
       const auto got = run(be, block);
       ASSERT_EQ(got.size(), ref.size());
       for (size_t v = 0; v < ref.size(); ++v) {

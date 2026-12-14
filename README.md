@@ -189,8 +189,11 @@ it.
 
 The first version was *slower*, 0.71x. It declared a fixed 1,024-entry shared array, 20 KB
 per block against the 6 KB before, which cut how many blocks fit on each SM. Sizing it to
-the block (2.5 KB at 128 threads) turned 0.71x into 1.92x. Block 256 runs 6% faster than
-128 here (`results/ab-shared-scan.txt`), so the tuner's old winner is due a re-run.
+the block (2.5 KB at 128 threads) turned 0.71x into 1.92x. A block-size A/B on one binary
+(`scripts/ab-block.sh`, `results/ab-block.txt`) then moved this kernel's default from 128 to
+256 threads: 128.3 -> 122.1 ms on the default grid (1.05x) and 710.6 -> 666.9 ms on the large
+grid (1.07x), checksums unchanged at 64, 128, 256 and 512. 64 is 1.5x slower and 512 loses
+to 256. The per-variant kernels keep 128, which won the tuner for them; `--block` overrides both.
 `--no-share` restores the per-variant kernel.
 
 **A follow-up that failed: one loop instead of two.** The strategy nests trade management

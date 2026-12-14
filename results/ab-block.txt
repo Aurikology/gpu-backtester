@@ -1,0 +1,32 @@
+# scripts/ab-block.sh, RTX 4050 laptop (WSL2), AC power, 2026-12-14, commit 0a1597f
+grid default: sim_grouped span per block size
+run 1   b64  224.27 ms (wall 0.54s)   b128  145.90 ms (wall 0.44s)   b256  126.06 ms (wall 0.33s)   b512  138.29 ms (wall 0.35s)
+run 2   b64  189.86 ms (wall 0.44s)   b128  128.29 ms (wall 0.38s)   b256  120.40 ms (wall 0.32s)   b512  134.15 ms (wall 0.47s)
+run 3   b64  195.49 ms (wall 0.46s)   b128  127.24 ms (wall 0.35s)   b256  120.60 ms (wall 0.32s)   b512  137.50 ms (wall 0.40s)
+run 4   b64  191.27 ms (wall 0.52s)   b128  128.34 ms (wall 0.35s)   b256  122.06 ms (wall 0.38s)   b512  137.25 ms (wall 0.40s)
+run 5   b64  190.29 ms (wall 0.41s)   b128  128.14 ms (wall 0.39s)   b256  138.34 ms (wall 0.39s)   b512  135.52 ms (wall 0.37s)
+checksum b64 a6bb0fa189bff7ee
+checksum b128 a6bb0fa189bff7ee
+checksum b256 a6bb0fa189bff7ee
+checksum b512 a6bb0fa189bff7ee
+
+grid large: sim_grouped span per block size
+run 1   b64 1058.62 ms (wall 1.50s)   b128  705.28 ms (wall 1.11s)   b256  666.14 ms (wall 1.11s)   b512  687.94 ms (wall 1.10s)
+run 2   b64 1054.53 ms (wall 1.44s)   b128  713.05 ms (wall 1.11s)   b256  666.93 ms (wall 1.07s)   b512  691.90 ms (wall 1.13s)
+run 3   b64 1136.71 ms (wall 1.55s)   b128  710.64 ms (wall 1.09s)   b256  671.06 ms (wall 1.01s)   b512  691.69 ms (wall 1.10s)
+checksum b64 a72cfddb9ccc5ff1
+checksum b128 a72cfddb9ccc5ff1
+checksum b256 a72cfddb9ccc5ff1
+checksum b512 a72cfddb9ccc5ff1
+
+# Re-check after the change, same day, new binary: --block 128 vs the new default (b0 = 256 for
+# the shared scan). ON BATTERY (laptop unplugged mid-session; GPU in P5), so absolute times are
+# ~30% slower than above and are not quoted. Arms alternate, so the ratio is fair: 1.04x median.
+grid default: sim_grouped span per block size
+run 1   b128  170.22 ms (wall 0.51s)   b0  163.97 ms (wall 0.56s)
+run 2   b128  168.83 ms (wall 0.54s)   b0  163.33 ms (wall 0.57s)
+run 3   b128  171.28 ms (wall 0.54s)   b0  161.70 ms (wall 0.50s)
+run 4   b128  168.23 ms (wall 0.54s)   b0  159.33 ms (wall 0.50s)
+run 5   b128  169.82 ms (wall 0.53s)   b0  167.95 ms (wall 0.48s)
+run 6   b128  174.48 ms (wall 0.62s)   b0  166.94 ms (wall 0.64s)
+run 7   b128  167.38 ms (wall 0.52s)   b0  163.57 ms (wall 0.58s)

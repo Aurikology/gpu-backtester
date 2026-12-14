@@ -33,7 +33,8 @@ struct SweepOptions {
   Backend backend = Backend::GpuShared;
   double oos_fraction = 0.3;  // last 30% of sessions are held out
   int threads = 0;            // CpuN: 0 = hardware concurrency
-  int block_size = 128;       // GPU threads per block; 128 won scripts/tune.py on an RTX 4050
+  int block_size = 0;         // GPU threads per block; 0 = per-kernel default (kSharedScanBlock
+                              // for the shared scan, kDefaultBlock otherwise)
   size_t max_batch_bytes = size_t(1) << 30;  // GPU result buffer per batch
   // GpuShared: run variants in an order where neighbouring lanes take the same branches
   // (bias filter outermost, targets innermost), then return results in the caller's order.
