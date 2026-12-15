@@ -1,10 +1,10 @@
 # NOW — gpu-backtester
 
-_Last updated 2026-12-14 (block size for the shared scan)._
+_Last updated 2026-12-14 (walk-forward command)._
 
 ## State
 
-- 46 tests (37 in the CPU-only build CI runs). RTX 4050 via WSL2 `Ubuntu-24.04`.
+- 51 tests in the NVIDIA build (fewer in the CPU-only build CI runs). RTX 4050 via WSL2 `Ubuntu-24.04`.
 - **Variant sort** (default since 2026-11-27): bias, window, gap, tp2, stop, tp1. `sim_shared`
   352 -> ~250 ms on default, 1,957 -> ~1,390 ms on large; checksums unchanged
   (`a6bb0fa189bff7ee`, `a72cfddb9ccc5ff1`). End to end ~0.5 s, ~35x the 16-thread CPU.
@@ -23,6 +23,12 @@ _Last updated 2026-12-14 (block size for the shared scan)._
   full-grid bench, `results/bench-backends-2026-12-14.txt`: 1.8M / 17M / 91M / 1.48B sims/s, warm,
   one checksum) and `docs/img/kernel-*.svg` (370 -> 122 ms, from perf-log + ab-block). Light and dark
   variants via `<picture>`. Re-run it whenever those result files change.
+- **Walk-forward (2026-12-14):** `gbt walkforward [--train 3 --test 1]` re-ranks the grid every
+  year in one process (`results/walkforward-2026-12-14.txt`). Stitched OOS of the yearly in-sample
+  winner: -10.5 R over 774 trades vs +13.0 R for the median variant; winner beat the median in
+  2 of 5 years. GPU 0.74-0.94 s for all five sweeps (first 0.27-0.40 s with start-up, then
+  0.11-0.13 s each), CPU 16 threads 41 s, tables identical. This is candidate 5 in practice:
+  several sweeps in one process pay the GPU context once.
 - **Single-loop kernel: 0.81x, kept off** (`--fused`, `results/ab-fused.txt`).
 - **Divergence model** `gbt divergence [--explore]`: CPU replay of loop counts per warp. Predicted
   the sort at 1.35-1.55x vs 1.43x measured; predicted tp2-outer at 3.4% vs ~1.2% measured. Ranks

@@ -1,0 +1,20 @@
+# gbt walkforward --data data/nq_2019_2026.gbt (default grid, train 3 y, test 1 y), 2026-12-14, AC power, RTX 4050 laptop via WSL2
+# run 1 of 3 on GPU, full output:
+2013 sessions, 2019 to 2026; 152064 variants; train 3 y, test 1 y, backend gpu
+train       test  | best in-sample variant                                         |   IS R   trd |  OOS R   trd |  median
+2019-2021   2022  | win 0+30m gap>=8 stop 2b+2 tp 2.0R/3.0R bias against-15m       |   54.4   125 |   -4.0    97 |    -1.7
+2020-2022   2023  | win 10+30m gap>=4 stop 8b+0 tp 2.0R/4.0R bias with-15m         |   68.0   357 |    6.5   112 |    -0.0
+2021-2023   2024  | win 60+180m gap>=8 stop 2b+2 tp 2.0R/3.0R bias with-15m        |  117.3   557 |   36.8   196 |    15.2
+2022-2024   2025  | win 60+60m gap>=8 stop 2b+2 tp 2.0R/3.0R bias with-15m         |  121.3   412 |  -19.5   147 |     2.6
+2023-2025   2026  | win 45+180m gap>=4 stop 3b+0 tp 1.0R/3.0R bias with-15m        |  110.7   746 |  -30.3   222 |    -3.1
+
+stitched out-of-sample: -10.5 R over 774 trades in 5 windows; the median variant: +13.0 R
+the in-sample winner beat the median variant out of sample in 2 of 5 windows
+5 sweeps of 152064 variants in 0.94 s: first window 0.40 s (includes GPU start-up), the other 4 averaged 0.129 s
+# GPU run 2 timing:
+5 sweeps of 152064 variants in 0.84 s: first window 0.30 s (includes GPU start-up), the other 4 averaged 0.129 s
+# GPU run 3 timing:
+5 sweeps of 152064 variants in 0.74 s: first window 0.27 s (includes GPU start-up), the other 4 averaged 0.112 s
+# CPU (16 threads), table must match the GPU's to the digit:
+5 sweeps of 152064 variants in 41.24 s: first window 8.83 s, the other 4 averaged 8.097 s
+# GPU and CPU tables identical

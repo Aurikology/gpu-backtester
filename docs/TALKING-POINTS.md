@@ -51,6 +51,14 @@ README.
 
 ## Questions you will get, and answers
 
+**Does the best strategy actually work?**
+I tested that directly with a walk-forward: every year, rank all 152,064 variants on the
+previous three years and trade the winner on the next one. Stitched over 2022-2026 the
+winners lost 10.5R, while the median variant made 13R; the winner beat the median in only
+2 of 5 years. So the search mostly finds noise, and the tool is what showed it. The five
+full sweeps take under a second on the GPU in one process and 41 seconds on 16 CPU threads,
+with identical tables.
+
 **Why a GPU for a backtest? Isn't it sequential?**
 One backtest is sequential in time, yes: the equity curve is a running sum. But a parameter
 sweep is (variants x days) independent simulations, and each day is independent once

@@ -3,6 +3,7 @@
 //   gbt info                         GPU, measured bandwidth, CPU threads
 //   gbt data  <csv> [--out f.gbt]    parse bars into sessions, cache as binary
 //   gbt sweep --data f.gbt ...       run a parameter grid, rank in-sample, show out-of-sample
+//   gbt walkforward --data f.gbt     rolling yearly windows: rank on train years, trade the next
 //   gbt bench --data f.gbt ...       same work on every backend: speed + exact agreement
 //   gbt bench-prims                  hand-written reduce/scan vs hipCUB
 //   gbt divergence --data f.gbt      software model of warp divergence per launch order
@@ -213,6 +214,94 @@ int cmd_sweep(const Args& a) {
     std::printf("trace: %s (open in https://ui.perfetto.dev)\n", a.str("trace", "").c_str());
   }
   std::printf("\n%s", tl.report(gpu_available() ? gpu_measured_peak_gbs() : 0).c_str());
+  return 0;
+}
+
+// Walk-forward: rank the grid on `train` years, then trade the winner on the next `test` years
+// it never saw; slide one year and repeat. Every window runs in this one process, so the GPU
+// context (170-200 ms, now the largest fixed cost of a sweep) is paid once, not per window.
+// The stitched out-of-sample R is the honest score of "pick the best in-sample rule each year".
+// The median variant's out-of-sample R is printed beside it: what a pick with no skill gets.
+int cmd_walkforward(const Args& a) {
+  BarSeries all = load_data(a);
+  const auto grid = make_grid(parse_grid(a.str("grid", "default")));
+  const int train = int(a.num("train", 3)), test = int(a.num("test", 1));
+  const int min_trades = int(a.num("min-trades", 50));
+  if (train < 1 || test < 1) throw std::runtime_error("--train and --test must be >= 1 year");
+  SweepOptions opt;
+  opt.backend = parse_backend(a.str("backend", gpu_available() ? "gpu" : "cpu"));
+  opt.block_size = int(a.num("block", 0));
+
+  // First session index of each calendar year, plus an end sentinel.
+  std::vector<int> years;
+  std::vector<size_t> start;
+  for (size_t s = 0; s < all.num_sessions(); ++s) {
+    const int y = all.sessions[s].date / 10000;
+    if (years.empty() || y != years.back()) { years.push_back(y); start.push_back(s); }
+  }
+  start.push_back(all.num_sessions());
+  const int nyears = int(years.size());
+  if (nyears < train + test) throw std::runtime_error("not enough years of data for one window");
+
+  std::printf("%zu sessions, %d to %d; %zu variants; train %d y, test %d y, backend %s\n",
+              all.num_sessions(), years.front(), years.back(), grid.size(), train, test,
+              backend_name(opt.backend));
+  std::printf("%-11s %-5s | %-62s | %6s %5s | %6s %5s | %7s\n", "train", "test", "best in-sample variant",
+              "IS R", "trd", "OOS R", "trd", "median");
+
+  // The engine reads bars through sessions[s].begin, so a window is the same bar arrays with a
+  // slice of the session list: swap the arrays in and out instead of copying 54 MB per window.
+  BarSeries win;
+  win.open.swap(all.open); win.high.swap(all.high); win.low.swap(all.low); win.close.swap(all.close);
+  double stitched = 0, stitched_median = 0, first_wall = 0, rest_wall = 0;
+  int stitched_trades = 0, windows = 0, beat_median = 0;
+  const auto t_all = std::chrono::steady_clock::now();
+  for (int w = 0; w + train + test <= nyears; ++w) {
+    const size_t s0 = start[w], s1 = start[w + train], s2 = start[w + train + test];
+    win.sessions.assign(all.sessions.begin() + long(s0), all.sessions.begin() + long(s2));
+    // oos_split floors n * f: aim half a session past the boundary so it lands exactly on s1.
+    opt.oos_fraction = (double(s2 - s1) + 0.5) / double(s2 - s0);
+    if (oos_split(win.num_sessions(), opt.oos_fraction) != s1 - s0)
+      throw std::runtime_error("walk-forward split did not land on the year boundary");
+
+    const auto t = std::chrono::steady_clock::now();
+    const auto res = run_sweep(win, grid, opt);
+    (windows == 0 ? first_wall : rest_wall) += seconds_since(t);
+
+    size_t best = 0;
+    for (size_t i = 1; i < res.size(); ++i)
+      if (score(res[i].in_sample, min_trades) > score(res[best].in_sample, min_trades)) best = i;
+    std::vector<float> oos(res.size());
+    for (size_t i = 0; i < res.size(); ++i) oos[i] = res[i].out_of_sample.total_r;
+    std::nth_element(oos.begin(), oos.begin() + long(oos.size() / 2), oos.end());
+    const double median = oos[oos.size() / 2];
+
+    const auto& is = res[best].in_sample;
+    const auto& os = res[best].out_of_sample;
+    char span[16];
+    std::snprintf(span, sizeof span, "%d-%d", years[w], years[w + train - 1]);
+    std::printf("%-11s %-5d | %-62s | %6.1f %5d | %6.1f %5d | %7.1f\n", span, years[w + train],
+                is.trades >= min_trades ? describe(grid[best]).c_str() : "(none reached --min-trades)",
+                is.total_r, is.trades, os.total_r, os.trades, median);
+    if (is.trades >= min_trades) {
+      stitched += os.total_r;
+      stitched_trades += os.trades;
+      beat_median += os.total_r > median ? 1 : 0;
+    }
+    stitched_median += median;
+    ++windows;
+  }
+  const double total = seconds_since(t_all);
+  all.open.swap(win.open); all.high.swap(win.high); all.low.swap(win.low); all.close.swap(win.close);
+
+  std::printf("\nstitched out-of-sample: %+.1f R over %d trades in %d windows; the median variant: %+.1f R\n",
+              stitched, stitched_trades, windows, stitched_median);
+  std::printf("the in-sample winner beat the median variant out of sample in %d of %d windows\n",
+              beat_median, windows);
+  const bool gpu = opt.backend != Backend::Cpu1 && opt.backend != Backend::CpuN;
+  std::printf("%d sweeps of %zu variants in %.2f s: first window %.2f s%s, the other %d averaged %.3f s\n",
+              windows, grid.size(), total, first_wall, gpu ? " (includes GPU start-up)" : "", windows - 1,
+              windows > 1 ? rest_wall / (windows - 1) : 0.0);
   return 0;
 }
 
@@ -465,6 +554,7 @@ void usage() {
       "            [--fused]     (GPU single-loop strategy: an experiment, 0.81x, same bits)\n"
       "            [--no-share]  (every variant runs its own entry scan: the pre-shared-scan kernel)\n"
       "            [--tuple-sort] (host sort by std::stable_sort over a tuple: the pre-packed-key baseline)\n"
+      "  gbt walkforward [--data bars.gbt] [--grid small|default|large] [--train 3] [--test 1] [--min-trades 50] [--backend ...]\n"
       "  gbt bench [--data bars.gbt] [--variants 4096] [--backends cpu1,cpu,gpu-naive,gpu] [--block N, default 256 shared scan / 128 others] [--no-sort] [--fused] [--no-share] [--tuple-sort] [--json]\n"
       "  gbt bench-prims [--reps 20]\n"
       "  gbt divergence [--data bars.gbt] [--grid default] [--every 1] [--warp 32]\n"
@@ -481,6 +571,7 @@ int main(int argc, char** argv) {
     if (a.cmd == "info") return cmd_info(a);
     if (a.cmd == "data") return cmd_data(a);
     if (a.cmd == "sweep") return cmd_sweep(a);
+    if (a.cmd == "walkforward") return cmd_walkforward(a);
     if (a.cmd == "bench") return cmd_bench(a);
     if (a.cmd == "bench-prims") return cmd_bench_prims(a);
     if (a.cmd == "divergence") return cmd_divergence(a);

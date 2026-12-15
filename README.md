@@ -348,6 +348,25 @@ and a $1,000 static floor, the pass rate must be exactly 2/3.
 
 The tool's most useful output was measuring how much of an apparent edge is search noise.
 
+**Walk-forward (`gbt walkforward`).** One split can be lucky, so this re-runs the whole search
+every year: rank all 152,064 variants on three years, trade the winner on the next year it never
+saw, slide one year, repeat ([`results/walkforward-2026-12-14.txt`](results/walkforward-2026-12-14.txt)).
+
+| train | test | in-sample winner's IS R | its OOS R | median variant's OOS R |
+|---|---|---|---|---|
+| 2019-2021 | 2022 | +54.4 | -4.0 | -1.7 |
+| 2020-2022 | 2023 | +68.0 | +6.5 | -0.0 |
+| 2021-2023 | 2024 | +117.3 | +36.8 | +15.2 |
+| 2022-2024 | 2025 | +121.3 | -19.5 | +2.6 |
+| 2023-2025 | 2026 | +110.7 | -30.3 | -3.1 |
+| **stitched** | | | **-10.5 R** (774 trades) | **+13.0 R** |
+
+Picking the best in-sample rule each year did *worse* than a pick with no skill (the median
+variant), and beat it in only 2 of 5 years. That is the overfitting the deflated Sharpe warns
+about, measured directly. All five sweeps run in one process, so the GPU start-up is paid
+once: 0.74-0.94 s for all five on the GPU (later windows 0.11-0.13 s each), 41 s on 16 CPU
+threads, with the two tables identical to the digit.
+
 ---
 
 ## Reproducing
@@ -355,13 +374,14 @@ The tool's most useful output was measuring how much of an apparent edge is sear
 ```bash
 # Ubuntu 24.04 (native or WSL2), NVIDIA GPU:
 sudo bash scripts/setup-wsl.sh            # gcc, CMake, GoogleTest, CUDA 12.8, HIP headers
-bash scripts/build.sh NVIDIA build        # builds and runs the 47 tests
+bash scripts/build.sh NVIDIA build        # builds and runs the 51 tests
 # AMD GPU with ROCm installed:  bash scripts/build.sh AMD build
 # No GPU:                       bash scripts/build.sh OFF build
 
 ./build/gbt data bars.csv --out bars.gbt  # any 1-minute CSV: time,open,high,low,close
 ./build/gbt bench --data bars.gbt --variants 8192
 ./build/gbt sweep --data bars.gbt --grid default --trace trace.json
+./build/gbt walkforward --data bars.gbt --train 3 --test 1   # yearly re-ranking, OOS stitched
 ./build/gbt bench-prims
 ./build/gbt divergence --data bars.gbt --every 4 --explore   # CPU-only warp-efficiency model
 ./build/gbt lucid --r trades.txt --target 3000 --max-dd 2000 --risk 100:800:50
