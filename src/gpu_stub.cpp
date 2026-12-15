@@ -7,6 +7,10 @@
 
 namespace gbt {
 
+struct SweepWorkspace::Impl {};
+SweepWorkspace::SweepWorkspace() = default;
+SweepWorkspace::~SweepWorkspace() = default;
+
 bool gpu_available() { return false; }
 std::string gpu_device_name() { return "none (CPU-only build)"; }
 double gpu_measured_peak_gbs() { return 0.0; }

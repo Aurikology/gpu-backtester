@@ -233,6 +233,11 @@ int cmd_walkforward(const Args& a) {
   opt.block_size = int(a.num("block", 0));
   Timeline tl;  // --spans: where the time goes, summed over every window's sweep
   if (a.has("spans")) opt.timeline = &tl;
+  // One workspace for every window: the grid is sorted and uploaded once and the device buffers
+  // are kept. --no-workspace runs each window as a standalone sweep (the A/B baseline).
+  SweepWorkspace ws;
+  if (!a.has("no-workspace") && opt.backend != Backend::Cpu1 && opt.backend != Backend::CpuN)
+    opt.workspace = &ws;
 
   // First session index of each calendar year, plus an end sentinel.
   std::vector<int> years;
@@ -557,7 +562,7 @@ void usage() {
       "            [--fused]     (GPU single-loop strategy: an experiment, 0.81x, same bits)\n"
       "            [--no-share]  (every variant runs its own entry scan: the pre-shared-scan kernel)\n"
       "            [--tuple-sort] (host sort by std::stable_sort over a tuple: the pre-packed-key baseline)\n"
-      "  gbt walkforward [--data bars.gbt] [--grid small|default|large] [--train 3] [--test 1] [--min-trades 50] [--backend ...] [--spans]\n"
+      "  gbt walkforward [--data bars.gbt] [--grid small|default|large] [--train 3] [--test 1] [--min-trades 50] [--backend ...] [--spans] [--no-workspace]\n"
       "  gbt bench [--data bars.gbt] [--variants 4096] [--backends cpu1,cpu,gpu-naive,gpu] [--block N, default 256 shared scan / 128 others] [--no-sort] [--fused] [--no-share] [--tuple-sort] [--json]\n"
       "  gbt bench-prims [--reps 20]\n"
       "  gbt divergence [--data bars.gbt] [--grid default] [--every 1] [--warp 32]\n"

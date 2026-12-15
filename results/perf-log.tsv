@@ -20,3 +20,4 @@ date	commit	dirty	gpu	sweep_default_s	sim_shared_ms	full_grid_checksum	note
 2026-12-14	396ba41	no	NVIDIA	0.43	122.53	a6bb0fa189bff7ee	readme-charts
 2026-12-15	073d3ae	yes	NVIDIA	0.33	120.22	a6bb0fa189bff7ee	walkforward
 2026-12-15	4991d64	yes	NVIDIA	0.34	120.56	a6bb0fa189bff7ee	verify
+2026-12-15	a437d72	yes	NVIDIA	0.29	120	a6bb0fa189bff7ee	verify

@@ -1,6 +1,8 @@
 // Every backend must agree with the single-thread reference to the last bit.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include "gbt/engine.hpp"
 #include "gbt/profiler.hpp"
 
@@ -65,6 +67,48 @@ TEST(Engine, GpuVariantSortKeepsCallerOrder) {
     ASSERT_EQ(sorted[v].in_sample.total_r, plain[v].in_sample.total_r) << "variant " << v;
     ASSERT_EQ(sorted[v].out_of_sample.total_r, plain[v].out_of_sample.total_r) << "variant " << v;
     ASSERT_EQ(sorted[v].out_of_sample.max_dd, plain[v].out_of_sample.max_dd) << "variant " << v;
+  }
+}
+
+// A workspace reused across sweeps must give each sweep exactly what a fresh sweep gives:
+// a session slice with the same grid (sort cache hit, grid already on the device), a reordered
+// grid of the same size (must miss), a smaller grid (oversized buffers), an unsorted run that
+// overwrites the device grid, the sorted run after it, and the naive backend.
+TEST(Engine, GpuWorkspaceReuseMatchesFreshSweeps) {
+  if (!gpu_available()) GTEST_SKIP() << "no GPU";
+  const auto grid = make_grid(GridSize::Small);
+  auto reordered = grid;
+  std::reverse(reordered.begin(), reordered.end());
+  const std::vector<Params> smaller(grid.begin(), grid.begin() + long(grid.size() / 3));
+  BarSeries early = bars(), late = bars();
+  early.sessions.resize(200);
+  late.sessions.erase(late.sessions.begin(), late.sessions.begin() + 100);
+
+  struct Step { const BarSeries* b; const std::vector<Params>* g; bool sort; Backend be; double oos; };
+  const Step steps[] = {
+      {&early, &grid, true, Backend::GpuShared, 0.3},     {&late, &grid, true, Backend::GpuShared, 0.5},
+      {&late, &reordered, true, Backend::GpuShared, 0.5}, {&early, &smaller, true, Backend::GpuShared, 0.3},
+      {&early, &grid, false, Backend::GpuShared, 0.3},    {&late, &grid, true, Backend::GpuShared, 0.3},
+      {&late, &grid, true, Backend::GpuNaive, 0.3},       {&early, &grid, true, Backend::GpuShared, 0.3},
+  };
+  SweepWorkspace ws;
+  int i = 0;
+  for (const auto& st : steps) {
+    SweepOptions opt;
+    opt.backend = st.be;
+    opt.sort_variants = st.sort;
+    opt.oos_fraction = st.oos;
+    const auto fresh = run_sweep(*st.b, *st.g, opt);
+    opt.workspace = &ws;
+    const auto reused = run_sweep(*st.b, *st.g, opt);
+    ASSERT_EQ(reused.size(), fresh.size()) << "step " << i;
+    for (size_t v = 0; v < fresh.size(); ++v) {
+      ASSERT_EQ(reused[v].in_sample.trades, fresh[v].in_sample.trades) << "step " << i << " variant " << v;
+      ASSERT_EQ(reused[v].in_sample.total_r, fresh[v].in_sample.total_r) << "step " << i << " variant " << v;
+      ASSERT_EQ(reused[v].out_of_sample.total_r, fresh[v].out_of_sample.total_r) << "step " << i << " variant " << v;
+      ASSERT_EQ(reused[v].out_of_sample.max_dd, fresh[v].out_of_sample.max_dd) << "step " << i << " variant " << v;
+    }
+    ++i;
   }
 }
 

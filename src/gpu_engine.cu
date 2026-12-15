@@ -132,34 +132,89 @@ __global__ void metrics_kernel(const float* __restrict__ r, int V, int S, size_t
 std::vector<VariantResult> run_sweep_gpu_ordered(const BarSeries& bars,
                                                  const std::vector<Params>& grid,
                                                  const SweepOptions& opt,
-                                                 const std::vector<int>* gbegin = nullptr);
+                                                 const std::vector<int>* gbegin = nullptr,
+                                                 bool grid_on_device = false);
 
 namespace {
 auto scan_key(const Params& p) {
   return std::make_tuple(p.bias, p.win_start, p.win_len, p.min_gap, p.stop_lookback, p.stop_buf);
 }
+
+// Grow-only: reallocates only when the buffer is too small, so a workspace reused for
+// same-size sweeps allocates once. Contents are not kept across a grow.
+template <typename T>
+void ensure(DeviceBuffer<T>& b, size_t n) {
+  if (b.n >= n) return;
+  b.release();
+  DeviceBuffer<T> fresh(n);
+  std::swap(b.ptr, fresh.ptr);
+  std::swap(b.n, fresh.n);
+}
+template <typename T>
+void upload(DeviceBuffer<T>& b, const std::vector<T>& h) {
+  ensure(b, h.size());
+  if (!h.empty()) GBT_CHECK(hipMemcpy(b.ptr, h.data(), h.size() * sizeof(T), hipMemcpyHostToDevice));
+}
+
+struct DeviceState {
+  DeviceBuffer<float> o, h, l, c, r;
+  DeviceBuffer<Session> sess;
+  DeviceBuffer<Params> grid;
+  DeviceBuffer<VariantResult> res;
+  DeviceBuffer<int> gbegin, vgroup;
+};
 }  // namespace
+
+struct SweepWorkspace::Impl {
+  DeviceState dev;
+  // Sort cache: the grid it was built for, the flags that shape it, and its outputs.
+  std::vector<Params> grid;
+  bool share_scan = false, packed_sort = false, valid = false;
+  std::vector<uint32_t> order;
+  std::vector<Params> sorted;
+  std::vector<int> gbegin;
+  bool sorted_on_device = false;  // dev.grid/gbegin/vgroup hold `sorted` and its groups
+};
+SweepWorkspace::SweepWorkspace() : impl(std::make_unique<Impl>()) {}
+SweepWorkspace::~SweepWorkspace() = default;
 
 std::vector<VariantResult> run_sweep_gpu(const BarSeries& bars, const std::vector<Params>& grid,
                                          const SweepOptions& opt) {
-  if (!opt.sort_variants || opt.backend != Backend::GpuShared)
+  if (!opt.sort_variants || opt.backend != Backend::GpuShared) {
+    if (opt.workspace) opt.workspace->impl->sorted_on_device = false;  // dev.grid gets overwritten
     return run_sweep_gpu_ordered(bars, grid, opt);
-  std::vector<uint32_t> order;
-  std::vector<Params> sorted(grid.size());
-  std::vector<int> gbegin;
-  {
+  }
+  SweepWorkspace::Impl local;
+  SweepWorkspace::Impl& ws = opt.workspace ? *opt.workspace->impl : local;
+  const bool hit = opt.workspace && ws.valid && ws.share_scan == opt.share_scan &&
+                   ws.packed_sort == opt.packed_sort && ws.grid.size() == grid.size() &&
+                   (grid.empty() ||
+                    std::memcmp(ws.grid.data(), grid.data(), grid.size() * sizeof(Params)) == 0);
+  if (!hit) {
     CpuSpan s(opt.timeline, "sort variants (host)");
     const auto& fields = opt.share_scan ? kScanGroupFields : kDivergenceFields;
-    order = opt.packed_sort ? packed_order(grid, fields) : tuple_order(grid, fields);
-    for (size_t i = 0; i < order.size(); ++i) sorted[i] = grid[order[i]];
+    ws.order = opt.packed_sort ? packed_order(grid, fields) : tuple_order(grid, fields);
+    ws.sorted.resize(grid.size());
+    for (size_t i = 0; i < ws.order.size(); ++i) ws.sorted[i] = grid[ws.order[i]];
+    ws.gbegin.clear();
     if (opt.share_scan) {
-      for (size_t i = 0; i < sorted.size(); ++i)
-        if (i == 0 || scan_key(sorted[i]) != scan_key(sorted[i - 1])) gbegin.push_back(int(i));
-      gbegin.push_back(int(sorted.size()));
+      for (size_t i = 0; i < ws.sorted.size(); ++i)
+        if (i == 0 || scan_key(ws.sorted[i]) != scan_key(ws.sorted[i - 1])) ws.gbegin.push_back(int(i));
+      ws.gbegin.push_back(int(ws.sorted.size()));
+    }
+    if (opt.workspace) {
+      ws.grid = grid;
+      ws.share_scan = opt.share_scan;
+      ws.packed_sort = opt.packed_sort;
+      ws.valid = true;
+      ws.sorted_on_device = false;
     }
   }
-  const auto res_sorted =
-      run_sweep_gpu_ordered(bars, sorted, opt, opt.share_scan ? &gbegin : nullptr);
+  const auto& order = ws.order;
+  const auto res_sorted = run_sweep_gpu_ordered(bars, ws.sorted, opt,
+                                                opt.share_scan ? &ws.gbegin : nullptr,
+                                                hit && ws.sorted_on_device);
+  if (opt.workspace) ws.sorted_on_device = true;
   CpuSpan s(opt.timeline, "unsort results (host)");
   std::vector<VariantResult> res(grid.size());
   for (size_t i = 0; i < order.size(); ++i) res[order[i]] = res_sorted[i];
@@ -169,7 +224,8 @@ std::vector<VariantResult> run_sweep_gpu(const BarSeries& bars, const std::vecto
 std::vector<VariantResult> run_sweep_gpu_ordered(const BarSeries& bars,
                                                  const std::vector<Params>& grid,
                                                  const SweepOptions& opt,
-                                                 const std::vector<int>* gbegin) {
+                                                 const std::vector<int>* gbegin,
+                                                 bool grid_on_device) {
   const int S = int(bars.num_sessions());
   const int V = int(grid.size());
   const int split = int(oos_split(size_t(S), opt.oos_fraction));
@@ -186,22 +242,29 @@ std::vector<VariantResult> run_sweep_gpu_ordered(const BarSeries& bars,
     CpuSpan s(opt.timeline, "gpu context (host)");
     GBT_CHECK(hipFree(nullptr));
   }
+  DeviceState local;
+  DeviceState& dv = opt.workspace ? opt.workspace->impl->dev : local;
   GpuTimer timer(opt.timeline);
-  int t_up = timer.begin("upload bars+grid",
+  int t_up = timer.begin(grid_on_device ? "upload bars (grid cached)" : "upload bars+grid",
                          double(bars.num_bars()) * 16 + double(S) * sizeof(Session) +
-                             double(V) * sizeof(Params));
-  DeviceBuffer<float> d_o(bars.open), d_h(bars.high), d_l(bars.low), d_c(bars.close);
-  DeviceBuffer<Session> d_sess(bars.sessions);
-  DeviceBuffer<Params> d_grid(grid);
+                             (grid_on_device ? 0.0 : double(V) * sizeof(Params)));
+  upload(dv.o, bars.open); upload(dv.h, bars.high); upload(dv.l, bars.low); upload(dv.c, bars.close);
+  upload(dv.sess, bars.sessions);
+  if (!grid_on_device) upload(dv.grid, grid);
   timer.end(t_up);
+  DeviceBuffer<float>&d_o = dv.o, &d_h = dv.h, &d_l = dv.l, &d_c = dv.c;
+  DeviceBuffer<Session>& d_sess = dv.sess;
+  DeviceBuffer<Params>& d_grid = dv.grid;
 
   // Result matrix for one batch of variants: S floats per variant. Batching keeps it
   // inside GPU memory (1.7M variants x 1,900 sessions would be 13 GB).
   const size_t per_variant = size_t(S) * sizeof(float);
   const int batch = int(std::max<size_t>(1, std::min<size_t>(size_t(V), opt.max_batch_bytes / per_variant)));
   std::optional<CpuSpan> alloc_span(std::in_place, opt.timeline, "alloc result buffers (host)");
-  DeviceBuffer<float> d_r(size_t(batch) * size_t(S));
-  DeviceBuffer<VariantResult> d_res{size_t(V)};
+  ensure(dv.r, size_t(batch) * size_t(S));
+  ensure(dv.res, size_t(V));
+  DeviceBuffer<float>& d_r = dv.r;
+  DeviceBuffer<VariantResult>& d_res = dv.res;
   alloc_span.reset();
 
   if (gbegin && !naive) {
@@ -211,7 +274,8 @@ std::vector<VariantResult> run_sweep_gpu_ordered(const BarSeries& bars,
     std::vector<int> vgroup(static_cast<size_t>(V));
     for (int g = 0; g < G; ++g)
       for (int v = gb[size_t(g)]; v < gb[size_t(g) + 1]; ++v) vgroup[size_t(v)] = g;
-    DeviceBuffer<int> d_gbegin(gb), d_vgroup(vgroup);
+    if (!grid_on_device) { upload(dv.gbegin, gb); upload(dv.vgroup, vgroup); }
+    DeviceBuffer<int>&d_gbegin = dv.gbegin, &d_vgroup = dv.vgroup;
     if (block > kMaxBlock) throw std::invalid_argument("block size above 1024");
     for (int g0 = 0; g0 < G;) {
       int g1 = g0 + 1;
@@ -269,16 +333,19 @@ std::vector<VariantResult> run_sweep_gpu_ordered(const BarSeries& bars,
     }
   }
   int t_down = timer.begin("download results", double(V) * sizeof(VariantResult));
-  auto out = d_res.to_host();
+  std::vector<VariantResult> out(static_cast<size_t>(V));
+  if (V) GBT_CHECK(hipMemcpy(out.data(), d_res.ptr, size_t(V) * sizeof(VariantResult), hipMemcpyDeviceToHost));
   timer.end(t_down);
   GBT_CHECK(hipDeviceSynchronize());
   timer.flush();
-  {
+  if (!opt.workspace) {
     CpuSpan s(opt.timeline, "free device buffers (host)");
     for (auto* b : {&d_o, &d_h, &d_l, &d_c, &d_r}) b->release();
     d_sess.release();
     d_grid.release();
     d_res.release();
+    dv.gbegin.release();
+    dv.vgroup.release();
   }
   return out;
 }

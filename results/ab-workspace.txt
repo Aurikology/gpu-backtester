@@ -1,0 +1,86 @@
+# A/B 2026-12-14, AC power, RTX 4050 Laptop via WSL2 Ubuntu-24.04, one binary, arms alternating.
+# gbt walkforward --data data/nq_2019_2026.gbt --spans (default grid, 152,064 variants, train 3 y / test 1 y, 5 windows)
+# ws = SweepWorkspace reused across windows (new default); no = --no-workspace (each window a standalone sweep).
+[  PASSED  ] 36 tests.
+[  PASSED  ] 52 tests.
+== 2/4 bench: backends must agree to the bit
+all backends agree to the bit: yes
+== 3/4 full default sweep, best of 5
+   best 0.29s wall, sim kernel 120 ms, full-grid checksum a6bb0fa189bff7ee
+GATE PASS
+#### 3/4 large-grid checksum
+large grid checksum a72cfddb9ccc5ff1 ok
+VERIFY PASS
+##### A/B: gbt walkforward, workspace (new default) vs --no-workspace, arms alternating, 5 runs each
+ws run 1: in 0.60 s: first window 0.28 s (includes GPU start-up), the other 4 averaged 0.073 s
+no run 1: in 0.80 s: first window 0.34 s (includes GPU start-up), the other 4 averaged 0.109 s
+ws run 2: in 0.53 s: first window 0.22 s (includes GPU start-up), the other 4 averaged 0.074 s
+no run 2: in 0.75 s: first window 0.27 s (includes GPU start-up), the other 4 averaged 0.114 s
+ws run 3: in 0.59 s: first window 0.27 s (includes GPU start-up), the other 4 averaged 0.074 s
+no run 3: in 0.76 s: first window 0.29 s (includes GPU start-up), the other 4 averaged 0.114 s
+ws run 4: in 0.56 s: first window 0.25 s (includes GPU start-up), the other 4 averaged 0.073 s
+no run 4: in 0.77 s: first window 0.30 s (includes GPU start-up), the other 4 averaged 0.110 s
+ws run 5: in 0.51 s: first window 0.21 s (includes GPU start-up), the other 4 averaged 0.072 s
+no run 5: in 0.68 s: first window 0.21 s (includes GPU start-up), the other 4 averaged 0.113 s
+##### stitched-result lines, distinct hashes across all 10 runs: 1
+##### spans (summed over 5 windows, ms)
+   ws 1: sort variants 22.78
+   ws 1: alloc result 2.84
+   ws 1: upload bars+grid 4.71
+   ws 1: sim_grouped gpu 302.44
+   ws 1: unsort results 19.08
+   ws 1: upload bars 11.31
+   no 1: sort variants 70.77
+   no 1: alloc result 22.49
+   no 1: upload bars+grid 32.66
+   no 1: sim_grouped gpu 302.70
+   no 1: free device 36.03
+   no 1: unsort results 17.07
+   ws 2: sort variants 13.92
+   ws 2: alloc result 3.19
+   ws 2: upload bars+grid 5.10
+   ws 2: sim_grouped gpu 302.29
+   ws 2: unsort results 21.66
+   ws 2: upload bars 11.20
+   no 2: sort variants 73.14
+   no 2: alloc result 19.19
+   no 2: upload bars+grid 31.41
+   no 2: sim_grouped gpu 302.64
+   no 2: free device 43.77
+   no 2: unsort results 19.86
+   ws 3: sort variants 22.98
+   ws 3: alloc result 7.75
+   ws 3: upload bars+grid 8.59
+   ws 3: sim_grouped gpu 302.16
+   ws 3: unsort results 21.73
+   ws 3: upload bars 10.64
+   no 3: sort variants 83.63
+   no 3: alloc result 24.07
+   no 3: upload bars+grid 33.09
+   no 3: sim_grouped gpu 302.46
+   no 3: free device 34.65
+   no 3: unsort results 17.82
+   ws 4: sort variants 18.68
+   ws 4: alloc result 5.18
+   ws 4: upload bars+grid 6.46
+   ws 4: sim_grouped gpu 302.33
+   ws 4: unsort results 17.17
+   ws 4: upload bars 12.81
+   no 4: sort variants 74.81
+   no 4: alloc result 16.02
+   no 4: upload bars+grid 26.72
+   no 4: sim_grouped gpu 302.37
+   no 4: free device 41.29
+   no 4: unsort results 25.17
+   ws 5: sort variants 15.49
+   ws 5: alloc result 3.12
+   ws 5: upload bars+grid 6.35
+   ws 5: sim_grouped gpu 302.33
+   ws 5: unsort results 17.91
+   ws 5: upload bars 8.63
+   no 5: sort variants 69.10
+   no 5: alloc result 15.78
+   no 5: upload bars+grid 36.30
+   no 5: sim_grouped gpu 302.84
+   no 5: free device 33.23
+   no 5: unsort results 20.20

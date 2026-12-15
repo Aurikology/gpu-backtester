@@ -34,7 +34,7 @@ what changed, and which number moved.
 |---|---|
 | Data | 3.44M one-minute bars, 2019-01-02 to 2026-11-12, cut into 2,013 New York sessions |
 | Engines | 1 CPU thread, 16-thread pool, naive GPU kernel, shared-memory GPU kernel |
-| Correctness | 47 tests; every GPU configuration must match the CPU checksum to the bit |
+| Correctness | 52 tests; every GPU configuration must match the CPU checksum to the bit |
 | Engine speed-up | full default grid, warm GPU: 1.8M sims/s (1 thread), 17M (16 threads), 91M (naive GPU), **1.48B (tuned GPU)**, all checksum `a6bb0fa189bff7ee` ([raw](results/bench-backends-2026-12-14.txt)) |
 | Primitives | hand-written single-pass scan at **0.92-1.02x hipCUB** and ~100% of measured peak bandwidth |
 | Profiler | Perfetto timeline, per-kernel GB/s vs a *measured* 174 GB/s peak, Linux `perf_event` counters |
@@ -367,6 +367,17 @@ about, measured directly. All five sweeps run in one process, so the GPU start-u
 once: 0.74-0.94 s for all five on the GPU (later windows 0.11-0.13 s each), 41 s on 16 CPU
 threads, with the two tables identical to the digit.
 
+**Reusing the sweep between windows.** `--spans` showed that after the first window ~40% of each
+sweep repeated work that does not change between windows: sorting the same grid, uploading it,
+and allocating and freeing same-size buffers ([`results/walkforward-spans-2026-12-14.txt`](results/walkforward-spans-2026-12-14.txt)).
+A `SweepWorkspace` the caller owns now keeps the sorted order (reused only when the next grid is
+byte-identical), the grid on the device and grow-only buffers. Later windows went from
+0.109-0.114 s to **0.072-0.074 s (1.53x)** and the whole walk-forward from 0.68-0.80 s to
+0.51-0.60 s, five alternating runs each on one binary, with the result table byte-identical in all
+ten ([`results/ab-workspace.txt`](results/ab-workspace.txt); old path `--no-workspace`). A test
+runs eight workspace sweeps (cache hits, a reordered grid, a smaller grid, an unsorted run, the
+naive kernel) against fresh sweeps field by field, and fails if the cache is ever trusted wrongly.
+
 ---
 
 ## Reproducing
@@ -374,7 +385,7 @@ threads, with the two tables identical to the digit.
 ```bash
 # Ubuntu 24.04 (native or WSL2), NVIDIA GPU:
 sudo bash scripts/setup-wsl.sh            # gcc, CMake, GoogleTest, CUDA 12.8, HIP headers
-bash scripts/build.sh NVIDIA build        # builds and runs the 51 tests
+bash scripts/build.sh NVIDIA build        # builds and runs the 52 tests
 # AMD GPU with ROCm installed:  bash scripts/build.sh AMD build
 # No GPU:                       bash scripts/build.sh OFF build
 

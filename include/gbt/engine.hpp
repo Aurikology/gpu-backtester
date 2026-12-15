@@ -9,6 +9,7 @@
 //   GpuShared one GPU block per (session, 256 variants); the block stages that
 //             session's bars in shared memory once and every thread reuses them
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,21 @@
 namespace gbt {
 
 class Timeline;  // profiler.hpp
+
+// Reused state for several GPU sweeps in one process (walk-forward runs one per window). Holds
+// the variant order of the last grid (reused when the next grid is byte-identical) and grow-only
+// device buffers, so later sweeps skip the sort, the grid upload and every alloc/free. Bars and
+// sessions are still uploaded each sweep. Results are bit-identical with or without one.
+// Not thread-safe: one workspace per sweeping thread.
+class SweepWorkspace {
+ public:
+  SweepWorkspace();
+  ~SweepWorkspace();  // frees the device buffers
+  SweepWorkspace(const SweepWorkspace&) = delete;
+  SweepWorkspace& operator=(const SweepWorkspace&) = delete;
+  struct Impl;
+  std::unique_ptr<Impl> impl;
+};
 
 enum class Backend { Cpu1, CpuN, GpuNaive, GpuShared };
 Backend parse_backend(const std::string& name);
@@ -50,6 +66,7 @@ struct SweepOptions {
   // uint64, integer sort) rather than std::stable_sort over a tuple. Same order, bit for bit.
   bool packed_sort = true;
   Timeline* timeline = nullptr;               // optional profiling
+  SweepWorkspace* workspace = nullptr;        // GPU backends: reuse across sweeps (see above)
 };
 
 // Index of the first out-of-sample session.

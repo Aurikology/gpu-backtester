@@ -1,10 +1,10 @@
 # NOW — gpu-backtester
 
-_Last updated 2026-12-14 (walk-forward span breakdown)._
+_Last updated 2026-12-14 (sweep workspace)._
 
 ## State
 
-- 51 tests in the NVIDIA build (fewer in the CPU-only build CI runs). RTX 4050 via WSL2 `Ubuntu-24.04`.
+- 52 tests in the NVIDIA build (fewer in the CPU-only build CI runs). RTX 4050 via WSL2 `Ubuntu-24.04`.
 - **Variant sort** (default since 2026-11-27): bias, window, gap, tp2, stop, tp1. `sim_shared`
   352 -> ~250 ms on default, 1,957 -> ~1,390 ms on large; checksums unchanged
   (`a6bb0fa189bff7ee`, `a72cfddb9ccc5ff1`). End to end ~0.5 s, ~35x the 16-thread CPU.
@@ -29,6 +29,12 @@ _Last updated 2026-12-14 (walk-forward span breakdown)._
   2 of 5 years. GPU 0.74-0.94 s for all five sweeps (first 0.27-0.40 s with start-up, then
   0.11-0.13 s each), CPU 16 threads 41 s, tables identical. This is candidate 5 in practice:
   several sweeps in one process pay the GPU context once.
+- **Sweep workspace (default in `walkforward` since 2026-12-14):** caller-owned `SweepWorkspace`
+  keeps the sort (reused only for a byte-identical grid), the grid on the device and grow-only
+  buffers. Windows 2-5: 0.109-0.114 -> 0.072-0.074 s (1.53x); whole walk-forward 0.68-0.80 ->
+  0.51-0.60 s; tables identical in all 10 runs (`results/ab-workspace.txt`, old path
+  `--no-workspace`). Measured first with `--spans` (`results/walkforward-spans-2026-12-14.txt`).
+  Left per re-sweep: kernels ~64 ms, unsort ~4 ms, bars re-upload ~2 ms. 52 tests.
 - **Single-loop kernel: 0.81x, kept off** (`--fused`, `results/ab-fused.txt`).
 - **Divergence model** `gbt divergence [--explore]`: CPU replay of loop counts per warp. Predicted
   the sort at 1.35-1.55x vs 1.43x measured; predicted tp2-outer at 3.4% vs ~1.2% measured. Ranks
@@ -68,13 +74,7 @@ the software model can be checked against it.
 4. **Host overhead:** buffer reuse (21-28 ms). Packed sort key DONE 2026-12-08: 1.35x default /
    1.7x large on the sort span, not "a few ms": ranking 8 fields per variant is most of what is left
    (`results/ab-packed-sort.txt`; old path `--tuple-sort`). Wall time moves within noise on default.
-6. **Re-sweep overhead (measured 2026-12-14, `gbt walkforward --spans`,
-   `results/walkforward-spans-2026-12-14.txt`):** after the first window each sweep is ~117-137 ms,
-   of which the kernels are ~64 ms. ~40-50 ms repeats identical work every window: sort + unsort
-   of the unchanged grid (20-27 ms), alloc + free of same-size buffers (12-16 ms), re-upload of
-   the same 54 MB of bars (7-10 ms). Cache the permutation and keep buffers + bars on the device
-   across sweeps in one process (a `SweepWorkspace` the caller owns; old path behind a flag).
-   Ceiling ~1.4-1.6x per re-sweep; free; follow the gate loop.
+6. **DONE 2026-12-14 (1.53x per re-sweep):** `SweepWorkspace` (see State).
 5. **GPU context is now the biggest cost (170-200 ms, kernel ~122 ms).** Only a long-lived
    process avoids it: e.g. `gbt sweep` taking several grids or data files in one run, so the
    context is paid once. Free; measure wall per sweep with 1 vs N sweeps in one process.

@@ -57,7 +57,8 @@ previous three years and trade the winner on the next one. Stitched over 2022-20
 winners lost 10.5R, while the median variant made 13R; the winner beat the median in only
 2 of 5 years. So the search mostly finds noise, and the tool is what showed it. The five
 full sweeps take under a second on the GPU in one process and 41 seconds on 16 CPU threads,
-with identical tables.
+with identical tables. Profiling the repeat sweeps showed ~40% of each was redoing the same sort,
+upload and allocations, so a reusable workspace keeps them: 1.53x per repeat sweep, same bits.
 
 **Why a GPU for a backtest? Isn't it sequential?**
 One backtest is sequential in time, yes: the equity curve is a running sum. But a parameter
