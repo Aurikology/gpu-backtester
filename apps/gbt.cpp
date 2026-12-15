@@ -231,6 +231,8 @@ int cmd_walkforward(const Args& a) {
   SweepOptions opt;
   opt.backend = parse_backend(a.str("backend", gpu_available() ? "gpu" : "cpu"));
   opt.block_size = int(a.num("block", 0));
+  Timeline tl;  // --spans: where the time goes, summed over every window's sweep
+  if (a.has("spans")) opt.timeline = &tl;
 
   // First session index of each calendar year, plus an end sentinel.
   std::vector<int> years;
@@ -298,6 +300,7 @@ int cmd_walkforward(const Args& a) {
               stitched, stitched_trades, windows, stitched_median);
   std::printf("the in-sample winner beat the median variant out of sample in %d of %d windows\n",
               beat_median, windows);
+  if (opt.timeline) std::printf("\nspans, summed over %d windows:\n%s", windows, tl.report(0).c_str());
   const bool gpu = opt.backend != Backend::Cpu1 && opt.backend != Backend::CpuN;
   std::printf("%d sweeps of %zu variants in %.2f s: first window %.2f s%s, the other %d averaged %.3f s\n",
               windows, grid.size(), total, first_wall, gpu ? " (includes GPU start-up)" : "", windows - 1,
@@ -554,7 +557,7 @@ void usage() {
       "            [--fused]     (GPU single-loop strategy: an experiment, 0.81x, same bits)\n"
       "            [--no-share]  (every variant runs its own entry scan: the pre-shared-scan kernel)\n"
       "            [--tuple-sort] (host sort by std::stable_sort over a tuple: the pre-packed-key baseline)\n"
-      "  gbt walkforward [--data bars.gbt] [--grid small|default|large] [--train 3] [--test 1] [--min-trades 50] [--backend ...]\n"
+      "  gbt walkforward [--data bars.gbt] [--grid small|default|large] [--train 3] [--test 1] [--min-trades 50] [--backend ...] [--spans]\n"
       "  gbt bench [--data bars.gbt] [--variants 4096] [--backends cpu1,cpu,gpu-naive,gpu] [--block N, default 256 shared scan / 128 others] [--no-sort] [--fused] [--no-share] [--tuple-sort] [--json]\n"
       "  gbt bench-prims [--reps 20]\n"
       "  gbt divergence [--data bars.gbt] [--grid default] [--every 1] [--warp 32]\n"

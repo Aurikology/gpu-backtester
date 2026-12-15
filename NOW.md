@@ -1,6 +1,6 @@
 # NOW — gpu-backtester
 
-_Last updated 2026-12-14 (walk-forward command)._
+_Last updated 2026-12-14 (walk-forward span breakdown)._
 
 ## State
 
@@ -68,6 +68,13 @@ the software model can be checked against it.
 4. **Host overhead:** buffer reuse (21-28 ms). Packed sort key DONE 2026-12-08: 1.35x default /
    1.7x large on the sort span, not "a few ms": ranking 8 fields per variant is most of what is left
    (`results/ab-packed-sort.txt`; old path `--tuple-sort`). Wall time moves within noise on default.
+6. **Re-sweep overhead (measured 2026-12-14, `gbt walkforward --spans`,
+   `results/walkforward-spans-2026-12-14.txt`):** after the first window each sweep is ~117-137 ms,
+   of which the kernels are ~64 ms. ~40-50 ms repeats identical work every window: sort + unsort
+   of the unchanged grid (20-27 ms), alloc + free of same-size buffers (12-16 ms), re-upload of
+   the same 54 MB of bars (7-10 ms). Cache the permutation and keep buffers + bars on the device
+   across sweeps in one process (a `SweepWorkspace` the caller owns; old path behind a flag).
+   Ceiling ~1.4-1.6x per re-sweep; free; follow the gate loop.
 5. **GPU context is now the biggest cost (170-200 ms, kernel ~122 ms).** Only a long-lived
    process avoids it: e.g. `gbt sweep` taking several grids or data files in one run, so the
    context is paid once. Free; measure wall per sweep with 1 vs N sweeps in one process.

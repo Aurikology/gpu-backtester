@@ -1,0 +1,36 @@
+# gbt walkforward --spans, default grid (152,064 variants), data/nq_2019_2026.gbt, train 3 y / test 1 y,
+# 5 windows, RTX 4050 Laptop via WSL2 Ubuntu-24.04, AC power, 2026-12-14. Two runs, back to back.
+# Spans are summed over the 5 sweeps. "gpu context" is ~all in window 1 (the hipFree(nullptr) call
+# is ~free once the context exists).
+
+run 1: 5 sweeps in 1.05 s: first window 0.47 s (includes GPU start-up), the other 4 averaged 0.137 s
+span                          trk count   total ms
+sort variants (host)          cpu     5      97.98
+gpu context (host)            cpu     5     303.11
+alloc result buffers (host)   cpu     5      27.78
+upload bars+grid              gpu     5      50.81
+sim_grouped                   gpu     5     315.06
+metrics (session-major)       gpu     5      17.38
+download results              gpu     5      30.95
+free device buffers (host)    cpu     5      54.89
+unsort results (host)         cpu     5      39.71
+
+run 2: 5 sweeps in 0.90 s: first window 0.41 s (includes GPU start-up), the other 4 averaged 0.117 s
+span                          trk count   total ms
+sort variants (host)          cpu     5      77.89
+gpu context (host)            cpu     5     279.70
+alloc result buffers (host)   cpu     5      18.82
+upload bars+grid              gpu     5      33.31
+sim_grouped                   gpu     5     301.38
+metrics (session-major)       gpu     5      17.25
+download results              gpu     5      20.25
+free device buffers (host)    cpu     5      38.86
+unsort results (host)         cpu     5      22.79
+
+# Per window: kernels ~64 ms (sim_grouped ~61 + metrics ~3.5). Overhead that repeats identical
+# work every window, because the grid and the bar arrays do not change between windows:
+#   sort + unsort of the variant grid   20-27 ms  (same grid, same permutation each time)
+#   alloc + free result buffers         12-16 ms  (same sizes each time)
+#   upload bars + grid                   7-10 ms  (the same 54 MB of bars each time)
+# ~40-50 ms of a ~117-137 ms re-sweep. Candidate: cache the sort and keep the device buffers and
+# bars across sweeps in one process; expected ceiling ~1.4-1.6x per re-sweep, not yet measured.
