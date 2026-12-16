@@ -1,10 +1,14 @@
 # NOW — gpu-backtester
 
-_Last updated 2026-12-14 (sweep workspace)._
+_Last updated 2026-12-16 (CSV input)._
 
 ## State
 
-- 52 tests in the NVIDIA build (fewer in the CPU-only build CI runs). RTX 4050 via WSL2 `Ubuntu-24.04`.
+- 56 tests in the NVIDIA build (fewer in the CPU-only build CI runs). RTX 4050 via WSL2 `Ubuntu-24.04`.
+- **CSV input (2026-12-16):** found by following the README from a fresh clone. `gbt data` read
+  `2024-01-02 09:30:00` as the number 2024, kept 0 sessions and exited 0; `sweep` then segfaulted.
+  Fields now have to parse whole, offsets are applied, no sessions is an error with the reason, and
+  a mistyped flag is an error. The real Dukascopy CSV still imports to the same bytes.
 - **Variant sort** (default since 2026-11-27): bias, window, gap, tp2, stop, tp1. `sim_shared`
   352 -> ~250 ms on default, 1,957 -> ~1,390 ms on large; checksums unchanged
   (`a6bb0fa189bff7ee`, `a72cfddb9ccc5ff1`). End to end ~0.5 s, ~35x the 16-thread CPU.

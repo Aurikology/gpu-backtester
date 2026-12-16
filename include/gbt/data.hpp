@@ -34,17 +34,24 @@ struct LoadStats {
   size_t sessions_kept = 0;
   size_t sessions_dropped = 0;  // half days, holidays, flat (no-trade) days
   size_t minutes_filled = 0;
+  size_t rows_unreadable = 0;    // wrong column count, or a field that is not a time or price
+  size_t rows_without_zone = 0;  // timestamps with no zone, read as UTC
+  std::string first_unreadable;  // start of the first such row, for the error message
 };
 
 // Parses a CSV with header time,open,high,low,close[,volume]. The time column may be
-// Unix seconds, Unix milliseconds, or ISO-8601 UTC ("2026-09-15T02:47:00Z").
+// Unix seconds, Unix milliseconds, or ISO-8601 with 'T' or a space ("2026-09-15T02:47:00Z",
+// "2026-09-14 22:47:00-04:00"). A time without a zone is read as UTC.
 BarSeries load_csv(const std::string& path, LoadStats* stats = nullptr);
 
 // Binary cache: loading 3.4M CSV rows takes seconds, the cache takes milliseconds.
 void save_binary(const BarSeries& bars, const std::string& path);
 BarSeries load_binary(const std::string& path);
 
-// Loads .gbt as binary, anything else as CSV.
+// Says why a CSV that loaded produced no sessions, in words for the person who passed it.
+std::string why_no_sessions(const LoadStats& stats);
+
+// Loads .gbt as binary, anything else as CSV. Throws if there are no sessions to run on.
 BarSeries load_any(const std::string& path, LoadStats* stats = nullptr);
 
 // Synthetic random-walk sessions for tests, demos and CI (no market data in the repo).

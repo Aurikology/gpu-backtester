@@ -80,6 +80,100 @@ TEST(Csv, BuildsSessionsInNewYorkTime) {
   std::filesystem::remove(path);
 }
 
+namespace {
+// Writes one session whose times are all built by `stamp(minute)`, and loads it.
+template <class F>
+BarSeries load_stamped(F stamp, LoadStats* st, const std::string& tail = "") {
+  const std::string path = tmp_path("gbt_test_stamps.csv");
+  {
+    std::ofstream f(path);
+    f << "time,open,high,low,close\n";
+    for (int k = 0; k < kSessionMinutes; ++k) f << stamp(k) << ",100,101,99,100.5\n";
+    f << tail;
+  }
+  BarSeries b = load_csv(path, st);
+  std::filesystem::remove(path);
+  return b;
+}
+
+std::string clock(const char* format, int hour, int k) {
+  char s[64];
+  std::snprintf(s, sizeof s, format, (hour * 60 + 30 + k) / 60, (30 + k) % 60);
+  return s;
+}
+}  // namespace
+
+TEST(Csv, ReadsTheCommonTimestampFormats) {
+  // The same winter session (09:30 New York = 14:30 UTC) written seven ways.
+  const struct { const char* format; int hour; bool zone; } cases[] = {
+      {"2024-01-08T%02d:%02d:00Z", 14, true},       {"2024-01-08 %02d:%02d:00", 14, false},
+      {"2024-01-08 %02d:%02d", 14, false},          {"2024-01-08 %02d:%02d:00+00:00", 14, true},
+      {"2024-01-08T%02d:%02d:00.000Z", 14, true},   {"2024-01-08 %02d:%02d:00-05:00", 9, true},
+      {"\"2024-01-08T%02d:%02d:00+0530\"", 20, true},
+  };
+  for (const auto& c : cases) {
+    LoadStats st;
+    // +05:30 is a half-hour zone: 14:30 UTC is 20:00 there, so start half an hour earlier.
+    const int shift = std::string(c.format).find("+0530") != std::string::npos ? -30 : 0;
+    BarSeries b = load_stamped(
+        [&](int k) {
+          char s[64];
+          const int minute = c.hour * 60 + 30 + shift + k;
+          const bool next_day = minute >= 1440;
+          std::snprintf(s, sizeof s, c.format, minute / 60 % 24, minute % 60);
+          std::string out = s;
+          if (next_day) out.replace(out.find("01-08"), 5, "01-09");
+          return out;
+        },
+        &st);
+    ASSERT_EQ(b.num_sessions(), 1u) << c.format;
+    EXPECT_EQ(b.sessions[0].date, 20240108) << c.format;
+    EXPECT_EQ(st.minutes_filled, 0u) << c.format;
+    EXPECT_EQ(st.rows_unreadable, 0u) << c.format;
+    EXPECT_EQ(st.rows_without_zone, c.zone ? 0u : size_t(kSessionMinutes)) << c.format;
+  }
+}
+
+TEST(Csv, CountsRowsItCannotReadInsteadOfGuessing) {
+  LoadStats st;
+  BarSeries b = load_stamped([](int k) { return clock("01/08/2024 %02d:%02d", 14, k); }, &st);
+  EXPECT_EQ(b.num_sessions(), 0u);
+  EXPECT_EQ(st.rows_unreadable, size_t(kSessionMinutes));
+  EXPECT_EQ(st.first_unreadable, "01/08/2024 14:30,100,101,99,100.5");
+  EXPECT_NE(why_no_sessions(st).find("01/08/2024 14:30"), std::string::npos);
+
+  // Bad rows beside good ones: a date with no time, junk after a price, month 13, short row.
+  b = load_stamped([](int k) { return clock("2024-01-08T%02d:%02d:00Z", 14, k); }, &st,
+                   "20240108,1,1,1,1\n2024-01-08T14:30:00Z,1x,1,1,1\n"
+                   "2024-13-08T14:30:00Z,1,1,1,1\n2024-01-08T14:30:00Z,1,1\n");
+  EXPECT_EQ(b.num_sessions(), 1u);
+  EXPECT_EQ(st.rows_unreadable, 4u);
+  EXPECT_FLOAT_EQ(b.open[0], 100.f);
+}
+
+TEST(Csv, AFileWithoutAHeaderKeepsItsFirstBar) {
+  const std::string path = tmp_path("gbt_test_headerless.csv");
+  {
+    std::ofstream f(path);
+    write_session(f, 2024, 1, 8, 14, "s");
+  }
+  LoadStats st;
+  BarSeries b = load_csv(path, &st);
+  EXPECT_EQ(st.rows_read, size_t(kSessionMinutes));
+  ASSERT_EQ(b.num_sessions(), 1u);  // without the 09:30 bar the whole day would be dropped
+  std::filesystem::remove(path);
+}
+
+TEST(Csv, NoSessionsIsAnErrorNotAnEmptyRun) {
+  const std::string csv = tmp_path("gbt_test_empty.csv"), bin = tmp_path("gbt_test_empty.gbt");
+  std::ofstream(csv) << "hello\nworld\n";
+  save_binary(BarSeries{}, bin);
+  EXPECT_THROW(load_any(csv), std::runtime_error);
+  EXPECT_THROW(load_any(bin), std::runtime_error);
+  std::filesystem::remove(csv);
+  std::filesystem::remove(bin);
+}
+
 TEST(Csv, BinaryCacheRoundTrips) {
   BarSeries a = make_synthetic(20, 5);
   const std::string path = tmp_path("gbt_test.gbt");

@@ -61,27 +61,76 @@ int ny_utc_offset_hours(int64_t t) {
 
 // ---------- CSV parsing ----------
 
-static bool parse_float(std::string_view s, float* out) {
-  // std::from_chars for floats needs GCC 11+, which Ubuntu 24.04 has.
-  auto res = std::from_chars(s.data(), s.data() + s.size(), *out);
-  return res.ec == std::errc();
+static std::string_view trim(std::string_view s) {
+  const auto drop = [](char c) { return c == ' ' || c == '\t' || c == '"'; };
+  while (!s.empty() && drop(s.front())) s.remove_prefix(1);
+  while (!s.empty() && drop(s.back())) s.remove_suffix(1);
+  return s;
 }
 
-static bool parse_time(std::string_view s, int64_t* unix_seconds) {
-  if (s.size() >= 19 && s[4] == '-' && s[10] == 'T') {  // 2026-09-15T02:47:00Z
-    auto num = [&](size_t pos, size_t len) {
-      int v = 0;
-      std::from_chars(s.data() + pos, s.data() + pos + len, v);
-      return v;
-    };
-    const int64_t days = days_from_civil(num(0, 4), num(5, 2), num(8, 2));
-    *unix_seconds = days * 86400 + num(11, 2) * 3600 + num(14, 2) * 60 + num(17, 2);
-    return true;  // assumes UTC ("Z"); offsets are not used by the supported sources
+// Both parsers must consume the whole field. A prefix match is how "2024-01-02 09:30:00"
+// used to read as the number 2024, which put every bar in January 1970.
+static bool parse_float(std::string_view s, float* out) {
+  // std::from_chars for floats needs GCC 11+, which Ubuntu 24.04 has.
+  s = trim(s);
+  auto res = std::from_chars(s.data(), s.data() + s.size(), *out);
+  return res.ec == std::errc() && res.ptr == s.data() + s.size() && std::isfinite(*out);
+}
+
+// yyyy-mm-dd, 'T' or a space, hh:mm, then optionally :ss, a fraction, and a zone (Z, +hh:mm,
+// +hhmm or +hh). No zone means UTC.
+static bool parse_iso(std::string_view s, int64_t* unix_seconds, bool* has_zone) {
+  bool ok = true;
+  const auto num = [&](size_t pos, size_t len, int lo, int hi) {
+    int v = 0;
+    if (pos + len > s.size()) return ok = false, 0;
+    for (size_t i = pos; i < pos + len; ++i) {
+      if (s[i] < '0' || s[i] > '9') return ok = false, 0;
+      v = v * 10 + (s[i] - '0');
+    }
+    if (v < lo || v > hi) ok = false;
+    return v;
+  };
+  if (s.size() < 16 || s[4] != '-' || s[7] != '-' || (s[10] != 'T' && s[10] != ' ') || s[13] != ':')
+    return false;
+  const int y = num(0, 4, 1900, 2200), m = num(5, 2, 1, 12), d = num(8, 2, 1, 31);
+  int64_t t = days_from_civil(y, m, d) * 86400 + num(11, 2, 0, 23) * 3600 + num(14, 2, 0, 59) * 60;
+  size_t p = 16;
+  if (p < s.size() && s[p] == ':') {
+    t += num(p + 1, 2, 0, 60);
+    p += 3;
+    if (p < s.size() && s[p] == '.')
+      for (++p; p < s.size() && s[p] >= '0' && s[p] <= '9';) ++p;
   }
+  while (p < s.size() && s[p] == ' ') ++p;
+  *has_zone = p < s.size();
+  if (p < s.size() && (s[p] == 'Z' || s[p] == 'z')) {
+    ++p;
+  } else if (p < s.size() && (s[p] == '+' || s[p] == '-')) {
+    const int sign = s[p] == '-' ? -1 : 1;
+    int offset = num(p + 1, 2, 0, 14) * 3600;
+    p += 3;
+    if (p < s.size()) {
+      if (s[p] == ':') ++p;
+      offset += num(p, 2, 0, 59) * 60;
+      p += 2;
+    }
+    t -= sign * offset;
+  }
+  if (!ok || p != s.size()) return false;
+  *unix_seconds = t;
+  return true;
+}
+
+static bool parse_time(std::string_view s, int64_t* unix_seconds, bool* has_zone) {
+  s = trim(s);
+  if (s.size() >= 5 && s[4] == '-') return parse_iso(s, unix_seconds, has_zone);
   int64_t v = 0;
   auto res = std::from_chars(s.data(), s.data() + s.size(), v);
-  if (res.ec != std::errc()) return false;
+  // Anything before 1973 is not a bar time: it is a date such as 20240102 or a row number.
+  if (res.ec != std::errc() || res.ptr != s.data() + s.size() || v < 100000000) return false;
   *unix_seconds = v > 100000000000LL ? v / 1000 : v;  // milliseconds vs seconds
+  *has_zone = true;
   return true;
 }
 
@@ -95,7 +144,13 @@ BarSeries load_csv(const std::string& path, LoadStats* stats) {
   std::ifstream in(path, std::ios::binary);
   if (!in) throw std::runtime_error("cannot open " + path);
   std::string line;
-  std::getline(in, line);  // header
+  std::getline(in, line);  // header, unless the file starts straight away with a bar
+  int64_t first_time;
+  bool first_zone;
+  if (parse_time(std::string_view(line).substr(0, line.find(',')), &first_time, &first_zone)) {
+    in.clear();
+    in.seekg(0);
+  }
 
   // date (yyyymmdd) -> minute-of-session -> bar
   std::map<int32_t, std::vector<Row>> days;
@@ -116,12 +171,15 @@ BarSeries load_csv(const std::string& path, LoadStats* stats) {
       if (comma == std::string::npos) break;
       pos = comma + 1;
     }
-    if (nf < 5) continue;
     int64_t t;
     Row r;
-    if (!parse_time(f[0], &t) || !parse_float(f[1], &r.o) || !parse_float(f[2], &r.h) ||
-        !parse_float(f[3], &r.l) || !parse_float(f[4], &r.c))
+    bool has_zone = true;
+    if (nf < 5 || !parse_time(f[0], &t, &has_zone) || !parse_float(f[1], &r.o) ||
+        !parse_float(f[2], &r.h) || !parse_float(f[3], &r.l) || !parse_float(f[4], &r.c)) {
+      if (st.rows_unreadable++ == 0) st.first_unreadable = line.substr(0, 80);
       continue;
+    }
+    if (!has_zone) ++st.rows_without_zone;
 
     const int64_t local = t + int64_t(ny_utc_offset_hours(t)) * 3600;
     const int64_t days_local = local >= 0 ? local / 86400 : (local - 86399) / 86400;
@@ -199,7 +257,7 @@ void save_binary(const BarSeries& b, const std::string& path) {
 BarSeries load_binary(const std::string& path) {
   std::ifstream in(path, std::ios::binary);
   if (!in) throw std::runtime_error("cannot open " + path);
-  char magic[8];
+  char magic[8] = {};
   uint64_t ns = 0, nb = 0;
   in.read(magic, 8);
   if (std::memcmp(magic, kMagic, 8) != 0) throw std::runtime_error(path + " is not a .gbt file");
@@ -217,9 +275,27 @@ BarSeries load_binary(const std::string& path) {
   return b;
 }
 
+std::string why_no_sessions(const LoadStats& st) {
+  if (st.rows_read == 0) return "the file has no rows after the header";
+  if (st.rows_unreadable == st.rows_read)
+    return "no row could be read. The first one is: " + st.first_unreadable +
+           "\nexpected time,open,high,low,close with time as Unix seconds, Unix milliseconds or "
+           "2024-01-02T14:30:00Z";
+  if (st.rth_rows == 0)
+    return "no bar falls between 09:30 and 16:00 New York time. Times without a zone are read "
+           "as UTC";
+  return "no day has a full 09:30-16:00 New York session (at least 370 of 390 one-minute bars, "
+         "starting at 09:30). Times without a zone are read as UTC";
+}
+
 BarSeries load_any(const std::string& path, LoadStats* stats) {
-  if (path.size() > 4 && path.compare(path.size() - 4, 4, ".gbt") == 0) return load_binary(path);
-  return load_csv(path, stats);
+  const bool binary = path.size() > 4 && path.compare(path.size() - 4, 4, ".gbt") == 0;
+  LoadStats st;
+  BarSeries b = binary ? load_binary(path) : load_csv(path, &st);
+  if (b.sessions.empty())
+    throw std::runtime_error(path + " has no sessions" + (binary ? "" : ": " + why_no_sessions(st)));
+  if (stats) *stats = st;
+  return b;
 }
 
 // ---------- synthetic data ----------

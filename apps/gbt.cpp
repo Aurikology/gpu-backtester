@@ -46,7 +46,17 @@ struct Args {
   }
   double num(const std::string& k, double d) const {
     auto it = kv.find(k);
-    return it == kv.end() ? d : std::stod(it->second);
+    if (it == kv.end()) return d;
+    size_t used = 0;
+    double v = 0;
+    try {
+      v = std::stod(it->second, &used);
+    } catch (const std::exception&) {
+      used = 0;
+    }
+    if (used == 0 || used != it->second.size())
+      throw std::invalid_argument("--" + k + " needs a number, got '" + it->second + "'");
+    return v;
   }
 };
 
@@ -64,6 +74,30 @@ Args parse(int argc, char** argv) {
     }
   }
   return a;
+}
+
+// A mistyped flag must not run the default and look like it worked.
+const std::map<std::string, std::set<std::string>> kFlags = {
+    {"info", {}},
+    {"data", {"out"}},
+    {"sweep", {"data", "sessions", "grid", "backend", "oos", "block", "no-sort", "fused", "no-share",
+               "tuple-sort", "min-trades", "top", "save-best-r", "trace"}},
+    {"walkforward", {"data", "sessions", "grid", "train", "test", "min-trades", "backend", "block",
+                     "spans", "no-workspace"}},
+    {"bench", {"data", "sessions", "grid", "variants", "backends", "json", "block", "no-sort", "fused",
+               "no-share", "tuple-sort"}},
+    {"bench-prims", {"reps"}},
+    {"divergence", {"data", "sessions", "grid", "warp", "every", "explore"}},
+    {"lucid", {"r", "target", "max-dd", "static", "no-lock", "daily-limit", "cost", "days", "risk",
+               "paths", "seed", "cpu"}},
+};
+
+void check_flags(const Args& a) {
+  const auto it = kFlags.find(a.cmd);
+  if (it == kFlags.end()) return;
+  for (const auto& [key, value] : a.kv)
+    if (!it->second.count(key))
+      throw std::invalid_argument("gbt " + a.cmd + " has no option --" + key + " (see gbt --help)");
 }
 
 double seconds_since(std::chrono::steady_clock::time_point t) {
@@ -112,9 +146,15 @@ int cmd_data(const Args& a) {
               st.sessions_kept, st.sessions_dropped);
   std::printf("missing minutes forward-filled: %zu (%.3f%% of kept bars)\n", st.minutes_filled,
               b.num_bars() ? 100.0 * double(st.minutes_filled) / double(b.num_bars()) : 0.0);
-  if (!b.sessions.empty())
-    std::printf("range %s to %s\n", date_str(b.sessions.front().date).c_str(),
-                date_str(b.sessions.back().date).c_str());
+  if (b.sessions.empty()) throw std::runtime_error(why_no_sessions(st));
+  std::printf("range %s to %s\n", date_str(b.sessions.front().date).c_str(),
+              date_str(b.sessions.back().date).c_str());
+  if (st.rows_unreadable)
+    std::printf("warning: %zu rows could not be read, the first is: %s\n", st.rows_unreadable,
+                st.first_unreadable.c_str());
+  if (st.rows_without_zone)
+    std::printf("note: times have no zone and were read as UTC. If they are New York times, the "
+                "sessions are wrong: add the offset or export in UTC.\n");
   if (a.has("out")) {
     save_binary(b, a.str("out", ""));
     std::printf("wrote %s\n", a.str("out", "").c_str());
@@ -563,9 +603,9 @@ void usage() {
       "            [--no-share]  (every variant runs its own entry scan: the pre-shared-scan kernel)\n"
       "            [--tuple-sort] (host sort by std::stable_sort over a tuple: the pre-packed-key baseline)\n"
       "  gbt walkforward [--data bars.gbt] [--grid small|default|large] [--train 3] [--test 1] [--min-trades 50] [--backend ...] [--spans] [--no-workspace]\n"
-      "  gbt bench [--data bars.gbt] [--variants 4096] [--backends cpu1,cpu,gpu-naive,gpu] [--block N, default 256 shared scan / 128 others] [--no-sort] [--fused] [--no-share] [--tuple-sort] [--json]\n"
+      "  gbt bench [--data bars.gbt] [--grid default] [--variants 4096] [--backends cpu1,cpu,gpu-naive,gpu] [--block N, default 256 shared scan / 128 others] [--no-sort] [--fused] [--no-share] [--tuple-sort] [--json]\n"
       "  gbt bench-prims [--reps 20]\n"
-      "  gbt divergence [--data bars.gbt] [--grid default] [--every 1] [--warp 32]\n"
+      "  gbt divergence [--data bars.gbt] [--grid default] [--every 1] [--warp 32] [--explore]\n"
       "  gbt lucid --r <trades.csv|r.txt> [--target 3000] [--max-dd 2000] [--static] [--no-lock]\n"
       "            [--daily-limit 0] [--cost 0] [--days 60] [--risk 50:1000:50] [--paths 100000] [--cpu]\n\n"
       "Without --data, sweep and bench use synthetic sessions.");
@@ -576,6 +616,7 @@ void usage() {
 int main(int argc, char** argv) {
   const Args a = parse(argc, argv);
   try {
+    check_flags(a);
     if (a.cmd == "info") return cmd_info(a);
     if (a.cmd == "data") return cmd_data(a);
     if (a.cmd == "sweep") return cmd_sweep(a);

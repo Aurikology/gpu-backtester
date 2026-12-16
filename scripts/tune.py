@@ -28,7 +28,8 @@ def bench(gbt, data, variants, backends, block):
     out = subprocess.run(cmd, capture_output=True, text=True)
     rows = [json.loads(line) for line in out.stdout.splitlines() if line.startswith("{")]
     if not rows:
-        sys.exit(f"gbt bench failed:\n{out.stderr}")
+        why = out.stderr.strip() or f"no result for {backends}. Is this a GPU build, with a GPU?"
+        sys.exit(f"gbt bench failed: {why}")
     return rows
 
 

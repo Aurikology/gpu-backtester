@@ -34,7 +34,7 @@ what changed, and which number moved.
 |---|---|
 | Data | 3.44M one-minute bars, 2019-01-02 to 2026-11-12, cut into 2,013 New York sessions |
 | Engines | 1 CPU thread, 16-thread pool, naive GPU kernel, shared-memory GPU kernel |
-| Correctness | 52 tests; every GPU configuration must match the CPU checksum to the bit |
+| Correctness | 56 tests; every GPU configuration must match the CPU checksum to the bit |
 | Engine speed-up | full default grid, warm GPU: 1.8M sims/s (1 thread), 17M (16 threads), 91M (naive GPU), **1.48B (tuned GPU)**, all checksum `a6bb0fa189bff7ee` ([raw](results/bench-backends-2026-12-14.txt)) |
 | Primitives | hand-written single-pass scan at **0.92-1.02x hipCUB** and ~100% of measured peak bandwidth |
 | Profiler | Perfetto timeline, per-kernel GB/s vs a *measured* 174 GB/s peak, Linux `perf_event` counters |
@@ -385,7 +385,7 @@ naive kernel) against fresh sweeps field by field, and fails if the cache is eve
 ```bash
 # Ubuntu 24.04 (native or WSL2), NVIDIA GPU:
 sudo bash scripts/setup-wsl.sh            # gcc, CMake, GoogleTest, CUDA 12.8, HIP headers
-bash scripts/build.sh NVIDIA build        # builds and runs the 52 tests
+bash scripts/build.sh NVIDIA build        # builds and runs the 56 tests
 # AMD GPU with ROCm installed:  bash scripts/build.sh AMD build
 # No GPU:                       bash scripts/build.sh OFF build
 
@@ -398,6 +398,10 @@ bash scripts/build.sh NVIDIA build        # builds and runs the 52 tests
 ./build/gbt lucid --r trades.txt --target 3000 --max-dd 2000 --risk 100:800:50
 python3 scripts/tune.py --gbt build/gbt --data bars.gbt
 ```
+
+`gbt data` reads `time` as Unix seconds, Unix milliseconds, or ISO-8601 with or without an
+offset (`2024-01-02T14:30:00Z`, `2024-01-02 09:30:00-05:00`). A time without an offset is read
+as UTC. It keeps full 09:30-16:00 New York sessions and stops with the reason if there are none.
 
 Without `--data`, `sweep` and `bench` run on synthetic sessions. Market data is not
 included in the repo. The results above use Dukascopy's free NAS100 one-minute history.
