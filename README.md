@@ -348,7 +348,8 @@ and a $1,000 static floor, the pass rate must be exactly 2/3.
 
 The tool's most useful output was measuring how much of an apparent edge is search noise.
 
-**Walk-forward (`gbt walkforward`).** One split can be lucky, so this re-runs the whole search
+**Walk-forward (`gbt walkforward`).** ([See it as a chart, with a live demo of why it
+happens](https://aurikology.github.io/gpu-backtester/).) One split can be lucky, so this re-runs the whole search
 every year: rank all 152,064 variants on three years, trade the winner on the next year it never
 saw, slide one year, repeat ([`results/walkforward-2026-12-14.txt`](results/walkforward-2026-12-14.txt)).
 

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The best of 152,064 strategies</title>
+<meta name="description" content="Each year, a GPU backtester picked the best of 152,064 trading rules. The next year, the picks did worse than the typical rule. See why, with a live coin-flip demo.">
+<style>
+  :root { --bg:#fff; --ink:#191919; --ink2:#5f5f5f; --grid:#e7e7e7; --accent:#257de0; --rest:#8c8c8c; --faint:#d5d5d5; --shade:#f5f6f8; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111214; --ink:#efefef; --ink2:#a3a3a3; --grid:#2c2d30; --accent:#338ced; --rest:#858585; --faint:#3a3b3f; --shade:#191b1f; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:820px; margin:0 auto; padding:48px 20px 64px; }
+  h1 { font-size:clamp(26px,5vw,36px); line-height:1.2; letter-spacing:-.015em; margin:0 0 12px; text-wrap:balance; }
+  h2 { font-size:21px; margin:52px 0 6px; }
+  p { margin:0 0 14px; max-width:66ch; } .sub { color:var(--ink2); }
+  svg { display:block; width:100%; height:auto; overflow:visible; } svg text { fill:var(--ink2); font-size:13px; } svg .v { fill:var(--ink); font-variant-numeric:tabular-nums; }
+  @media (max-width:520px) { svg .v { font-size:11.5px; } }
+  .legend { display:flex; flex-wrap:wrap; gap:6px 20px; font-size:14px; margin:14px 0 8px; }
+  .legend i { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:7px; vertical-align:-1px; }
+  .controls { display:flex; flex-wrap:wrap; gap:12px 18px; align-items:center; margin:18px 0 12px; }
+  .controls label { flex:1 1 300px; font-size:15px; } input[type=range] { width:100%; accent-color:var(--accent); height:28px; }
+  button { font:inherit; font-size:15px; padding:10px 16px; border-radius:8px; border:0; background:var(--ink); color:var(--bg); cursor:pointer; }
+  button:focus-visible, input:focus-visible, summary:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:16px; margin:16px 0; }
+  .stats b { display:block; font-size:26px; font-weight:650; } .stats span { font-size:14px; color:var(--ink2); }
+  .scroll { overflow-x:auto; } table { border-collapse:collapse; font-size:14px; font-variant-numeric:tabular-nums; margin-top:8px; }
+  th,td { text-align:right; padding:6px 14px 6px 0; border-bottom:1px solid var(--grid); white-space:nowrap; } th { font-weight:600; } th:first-child,td:first-child { text-align:left; }
+  details { margin:12px 0; font-size:15px; } summary { cursor:pointer; color:var(--ink2); } a { color:var(--accent); }
+  #tip { position:fixed; pointer-events:none; background:var(--ink); color:var(--bg); font-size:13px; padding:6px 10px; border-radius:6px; opacity:0; max-width:240px; z-index:2; }
+  footer { margin-top:52px; padding-top:16px; border-top:1px solid var(--grid); font-size:14px; color:var(--ink2); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Each year, my backtester picked the best of 152,064 trading strategies. Overall, the picks lost money.</h1>
+  <p class="sub">My <a href="https://github.com/Aurikology/gpu-backtester">GPU backtester</a> ranks every variant of a Nasdaq futures strategy on three years of prices, then trades the winner on the following year, which it has never seen. It repeats that for five years.</p>
+
+  <div class="legend"><span><i style="background:var(--accent)"></i>The winner, the year after it was picked</span><span><i style="background:var(--rest)"></i>The typical (median) strategy, same year</span></div>
+  <div id="real"></div>
+  <p class="sub" style="font-size:14px">Results are in R: 1 R is the amount risked on one trade. 2026 runs to November.</p>
+  <p id="sum"></p>
+  <details><summary>Show the numbers</summary><div class="scroll" id="table"></div></details>
+
+  <h2>Why the best one disappoints</h2>
+  <p>Try enough strategies and one will look great by luck. Here every strategy is a coin flip: each trade wins or loses 1 R with equal chance, so none of them has any skill. Choose how many to try, and see what the best one does next.</p>
+  <div class="controls">
+    <label for="n"><span id="nlab"></span><input id="n" type="range" min="0" max="100" value="100"></label>
+    <button id="again">Flip again</button>
+  </div>
+  <div class="legend"><span><i style="background:var(--accent)"></i>The best of them</span><span><i style="background:var(--faint)"></i>The first 30, for comparison</span></div>
+  <div id="sim"></div>
+  <div class="stats" aria-live="polite">
+    <div><b id="s1"></b><span>the winner while being picked (320 trades)</span></div>
+    <div><b id="s2"></b><span>the same winner afterwards (160 trades)</span></div>
+    <div><b id="s3"></b><span id="s3t"></span></div>
+  </div>
+  <p class="sub">Simulated in your browser. After it is picked, the winner is a coin flip again: some runs go up and some go down, and over many runs the average heads to zero.</p>
+
+  <h2>What to do about it</h2>
+  <p>Judge a strategy by data it was not picked on, and by how many others you tried. The backtester does both: walk-forward testing like the chart above, and the deflated Sharpe ratio, which raises the bar with every extra strategy. None of the 15 top-ranked strategies clears it. Trying all 152,064 takes a laptop GPU under half a second, which makes the problem very easy to run into.</p>
+
+  <footer>Chart data: <a href="https://github.com/Aurikology/gpu-backtester/blob/main/results/walkforward-2026-12-14.txt">walkforward-2026-12-14.txt</a>, 2,013 trading days of one-minute Nasdaq-100 history, 2019 to 2026. This is an engineering project, not trading advice. <a href="https://github.com/Aurikology/gpu-backtester">Source on GitHub</a>.</footer>
+</main>
+<div id="tip" role="status"></div>
+<script>
+const DATA = __DATA__;  // filled in by scripts/build_site.py from the results file
+const $ = (id) => document.getElementById(id), tip = $("tip");
+const sgn = (v, d = 1) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
+const showTip = (e, t) => { tip.textContent = t; tip.style.opacity = 1; tip.style.left = Math.max(8, Math.min(e.clientX + 14, innerWidth - 250)) + "px"; tip.style.top = e.clientY + 16 + "px"; };
+const hideTip = () => { tip.style.opacity = 0; };
+
+function drawReal() {
+  const W = Math.max(320, $("real").clientWidth), H = 300, L = 40, T = 22, B = 34, lo = -40, hi = 46;
+  const y = (v) => T + (hi - v) / (hi - lo) * (H - T - B), step = (W - L) / DATA.years.length, bw = Math.min(34, step * 0.42);
+  let s = "";
+  for (const v of [-40, -20, 0, 20, 40]) s += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(${v ? "--grid" : "--rest"})"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)}</text>`;
+  DATA.years.forEach((r, i) => {
+    const c = L + step * (i + 0.5);
+    [[r.winner, "--accent", c - bw - 1], [r.median, "--rest", c + 1]].forEach(([v, col, x]) => {
+      const a = y(0), b = y(v), h = Math.abs(a - b), q = Math.min(4, h), d = v < 0 ? 1 : -1;
+      if (h > 0.2) s += `<path d="M${x},${a}V${b - d * q}q0,${d * q} ${q},${d * q}H${x + bw - q}q${q},0 ${q},${-d * q}V${a}Z" fill="var(${col})"/>`;
+      s += `<text class="v" x="${x + bw / 2}" y="${v < 0 ? b + 15 : b - 6}" text-anchor="middle">${sgn(v)}</text>`;
+    });
+    s += `<text x="${c}" y="${H - 8}" text-anchor="middle">${r.test}</text><rect data-i="${i}" x="${c - step / 2}" y="0" width="${step}" height="${H}" fill="transparent"/>`;
+  });
+  $("real").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Out-of-sample result by year, winner against median strategy. The numbers are in the table below.">${s}</svg>`;
+  $("real").querySelectorAll("rect").forEach((el) => {
+    const r = DATA.years[el.dataset.i];
+    el.onpointermove = (e) => showTip(e, `Picked on ${r.train} with ${sgn(r.picked)} R. In ${r.test}: ${sgn(r.winner)} R. Typical strategy: ${sgn(r.median)} R.`);
+    el.onpointerleave = hideTip;
+  });
+}
+$("sum").innerHTML = `Over all five years the winners made <strong>${sgn(DATA.stitched)}&nbsp;R</strong>. The typical strategy made <strong>${sgn(DATA.medianTotal)}&nbsp;R</strong>. The winner beat it in ${DATA.beat} of ${DATA.years.length} years.`;
+$("table").innerHTML = `<table><tr><th>Picked on</th><th>Result while picked</th><th>Traded in</th><th>Winner</th><th>Typical</th></tr>${DATA.years.map((r) => `<tr><td>${r.train}</td><td>${sgn(r.picked)} R</td><td>${r.test}</td><td>${sgn(r.winner)} R</td><td>${sgn(r.median)} R</td></tr>`).join("")}</table>`;
+
+// Each strategy is 480 coin flips held as bits: ten 32-bit words to be picked on, five for afterwards.
+const IN = 10, OUT = 5;
+const mix = (a) => { a |= 0; a = Math.imul(a ^ (a >>> 16), 0x21f0aaad); a = Math.imul(a ^ (a >>> 15), 0x735a2d97); return a ^ (a >>> 15); };
+const word = (seed, i, w) => mix(mix(mix(seed) + i) + Math.imul(w + 1, 0x9e3779b9));
+const ones = (v) => { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return Math.imul((v + (v >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24; };
+const total = (seed, i, from, to) => { let n = 0; for (let w = from; w < to; w++) n += ones(word(seed, i, w)); return 2 * n - 32 * (to - from); };
+function best(seed, n) {
+  let b = 0, top = -Infinity;
+  for (let i = 0; i < n; i++) { const t = total(seed, i, 0, IN); if (t > top) { top = t; b = i; } }
+  return { i: b, picked: top, after: total(seed, b, IN, IN + OUT) };
+}
+const path = (seed, i) => { const p = [0]; for (let w = 0; w < IN + OUT; w++) { const v = word(seed, i, w); for (let k = 0; k < 32; k++) p.push(p[p.length - 1] + ((v >>> k) & 1 ? 1 : -1)); } return p; };
+
+let seed = 20261216, tally = [];
+const count = () => Math.max(1, Math.round(152064 ** ($("n").value / 100)));
+function drawSim(fresh) {
+  const n = count(), r = best(seed, n);
+  if (fresh) tally.push(r.after);
+  $("nlab").textContent = `Strategies tried: ${n.toLocaleString("en")}`;
+  const W = Math.max(320, $("sim").clientWidth), H = 300, L = 40, T = 24, B = 34, lo = -80, hi = 120;
+  const x = (t) => L + t / 480 * (W - L - 4), y = (v) => T + (hi - v) / (hi - lo) * (H - T - B);
+  const line = (p) => "M" + p.map((v, t) => `${x(t).toFixed(1)},${y(v).toFixed(1)}`).filter((_, t) => t % 4 === 0).join("L");
+  const cut = x(320), p = path(seed, r.i);
+  let s = `<rect x="${cut}" y="${T}" width="${W - cut}" height="${H - T - B}" fill="var(--shade)"/>`;
+  for (const v of [-80, -40, 0, 40, 80, 120]) s += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)}</text>`;
+  for (let i = 0; i < Math.min(30, n); i++) if (i !== r.i) s += `<path d="${line(path(seed, i))}" fill="none" stroke="var(--faint)"/>`;
+  s += `<line x1="${cut}" x2="${cut}" y1="${T}" y2="${H - B}" stroke="var(--rest)"/><path d="${line(p)}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>`;
+  s += `<text x="${(L + cut) / 2}" y="${H - 10}" text-anchor="middle">Used to pick</text><text x="${(cut + W) / 2}" y="${H - 10}" text-anchor="middle">Afterwards</text><line id="cross" y1="${T}" y2="${H - B}" stroke="var(--ink2)" opacity="0"/>`;
+  $("sim").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Simulated running total in R of the luckiest coin-flip strategy, before and after it was picked">${s}</svg>`;
+  const svg = $("sim").firstChild, cross = $("cross");
+  svg.onpointermove = (e) => {
+    const b = svg.getBoundingClientRect(), t = Math.round(((e.clientX - b.left) / b.width * W - L) / (W - L - 4) * 480);
+    if (t < 0 || t > 480) return svg.onpointerleave();
+    cross.setAttribute("x1", x(t)); cross.setAttribute("x2", x(t)); cross.setAttribute("opacity", 1);
+    showTip(e, `After ${t} trades: ${sgn(p[t], 0)} R`);
+  };
+  svg.onpointerleave = () => { hideTip(); cross.setAttribute("opacity", 0); };
+  $("s1").textContent = `${sgn(r.picked, 0)} R`; $("s2").textContent = `${sgn(r.after, 0)} R`;
+  const m = tally.reduce((a, b) => a + b, 0) / tally.length;
+  $("s3").textContent = `${sgn(m)} R`; $("s3t").textContent = tally.length === 1 ? "average afterwards, over 1 run so far" : `average afterwards, over your ${tally.length} runs`;
+}
+$("n").oninput = () => { tally = []; drawSim(true); };
+$("again").onclick = () => { seed = (Math.random() * 2 ** 32) | 0; drawSim(true); };
+const draw = () => { drawReal(); drawSim(false); };
+drawReal(); drawSim(true);
+let width = innerWidth; addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; draw(); } });
+</script>
+</body>
+</html>

@@ -1,10 +1,15 @@
 # NOW — gpu-backtester
 
-_Last updated 2026-12-16 (CSV input)._
+_Last updated 2026-12-16 (results page)._
 
 ## State
 
 - 56 tests in the NVIDIA build (fewer in the CPU-only build CI runs). RTX 4050 via WSL2 `Ubuntu-24.04`.
+- **Results page (2026-12-16):** https://aurikology.github.io/gpu-backtester/ shows the walk-forward
+  result and a coin-flip simulation of selection bias. `scripts/build_site.py` fills
+  `docs/site/index.html` from `results/walkforward-2026-12-14.txt` and fails if the file does not add
+  up; `pages.yml` publishes it. The simulation averages +80 R for the best of 152,064 (theory: 80)
+  and 0 afterwards.
 - **CSV input (2026-12-16):** found by following the README from a fresh clone. `gbt data` read
   `2024-01-02 09:30:00` as the number 2024, kept 0 sessions and exited 0; `sweep` then segfaulted.
   Fields now have to parse whole, offsets are applied, no sessions is an error with the reason, and

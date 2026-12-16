@@ -6,3 +6,4 @@ data/
 results/private/
 __pycache__/
 !results/trace-default.json
+_site/
